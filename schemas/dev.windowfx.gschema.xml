@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="dev.windowfx" path="/dev/windowfx/">
+    <key name="configuration" type="s">
+      <default>'{}'</default>
+      <summary>Versioned WindowFX configuration</summary>
+      <description>Event profiles, application rules, random pools, presets and performance preferences.</description>
+    </key>
+    <key name="diagnostics" type="s">
+      <default>'{}'</default>
+      <summary>WindowFX compositor status</summary>
+    </key>
+  </schema>
+</schemalist>

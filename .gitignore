@@ -1,0 +1,4 @@
+/dist/
+/resources/*.gresource
+/schemas/gschemas.compiled
+/node_modules/
