@@ -1,0 +1,370 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Validate WindowFX on a logged-in GNOME desktop without root."""
+import argparse
+import ast
+from collections import Counter
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import shutil
+import statistics
+import subprocess
+import sys
+import threading
+import time
+
+UUID = 'windowfx@windowfx.dev'
+UPSTREAM = 'burn-my-windows@schneegans.github.com'
+BUS = 'dev.windowfx.Shell'
+EVENTS = {'open': 'glide', 'minimize': 'magic-lamp', 'restore': 'magic-lamp',
+          'maximize': 'smooth', 'unmaximize': 'smooth', 'close': 'glide'}
+STUDIO_APP = 'dev.windowfx.Studio'
+LOG_ENV = {**os.environ, 'LC_ALL': 'C'}
+
+
+def command(*args, timeout=8, check=True):
+    return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=check, env=LOG_ENV).stdout.strip()
+
+
+def optional(*args):
+    try:
+        return command(*args)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def bus_call(dest, path, method, *args):
+    result = command('gdbus', 'call', '--session', '--timeout', '6', '--dest', dest,
+                     '--object-path', path, '--method', method, *args)
+    return ast.literal_eval(result)[0]
+
+
+def status(method='Status', *args):
+    return json.loads(bus_call(BUS, '/dev/windowfx/Shell', BUS + '.' + method, *args))
+
+
+def owner(name, method='GetNameOwner'):
+    return bus_call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus.' + method, name)
+
+
+def wait_until(callback, summary, timeout=6):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            response = callback()
+            if response:
+                return response
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+        time.sleep(.035)
+    raise RuntimeError('Timed out waiting for ' + summary)
+
+
+def counters(report):
+    return Counter(report['counts'])
+
+
+class Studio:
+    def __init__(self, root):
+        self.argv = ('gjs', '-m', str(root / 'studio.js'))
+        self.process = None
+
+    def start(self):
+        try:
+            owner(STUDIO_APP)
+        except subprocess.CalledProcessError:
+            self.process = subprocess.Popen([*self.argv, '{"action":"state"}'],
+                                            stdout=subprocess.DEVNULL, env=LOG_ENV)
+            wait_until(lambda: owner(STUDIO_APP), 'the Studio application')
+        else:
+            raise RuntimeError('Close the existing Studio process before running the test suite. '
+                               'Run the diagnostic command with --stop-studio if needed.')
+        self.call('state')
+
+    def call(self, event, options=None, **fields):
+        request = json.dumps({'action': event, 'options': options or {}, **fields})
+        output = command(*self.argv, request, timeout=12)
+        return json.loads(output) if output.startswith('{') else {}
+
+    def stop(self):
+        if self.process is None:
+            return
+        try:
+            self.call('quit')
+        except (subprocess.SubprocessError, ValueError):
+            pass
+        try:
+            self.process.wait(5)
+        except subprocess.TimeoutExpired:
+            self.process.terminate()
+            self.process.wait(5)
+        self.process = None
+
+
+class Sampler:
+    def __init__(self, pid):
+        self.pid = pid
+        self.samples = []
+        self.stop_event = threading.Event()
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.has_gpu = shutil.which('nvidia-smi') is not None
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_error):
+        self.stop_event.set()
+        self.thread.join(4)
+
+    def run(self):
+        tick_rate = os.sysconf('SC_CLK_TCK')
+        previous = None
+        while not self.stop_event.is_set():
+            try:
+                text = (Path('/proc') / str(self.pid) / 'stat').read_text()
+                fields = text.rsplit(') ', 1)[1].split()
+                seconds = (int(fields[11]) + int(fields[12])) / tick_rate
+                rss = int(fields[21]) * os.sysconf('SC_PAGE_SIZE') / 1048576
+            except (OSError, ValueError, IndexError):
+                break
+            now = time.monotonic()
+            sample = {'time': now, 'rssMiB': rss,
+                      'shellCpuPercent': None if previous is None else round(100 * (seconds - previous[0]) / (now - previous[1]), 2)}
+            if self.has_gpu:
+                gpu = optional('nvidia-smi', '--query-gpu=utilization.gpu,memory.used', '--format=csv,noheader,nounits')
+                sample['gpuPercentAndMemoryMiB'] = gpu.splitlines() if gpu else None
+            self.samples.append(sample)
+            previous = seconds, now
+            self.stop_event.wait(.35)
+
+    def report(self):
+        cpus = [item['shellCpuPercent'] for item in self.samples if item['shellCpuPercent'] is not None]
+        rss = [item['rssMiB'] for item in self.samples]
+        return {'averageShellCpuPercent': statistics.mean(cpus) if cpus else None, 'firstRssMiB': rss[0] if rss else None,
+                'lastRssMiB': rss[-1] if rss else None, 'peakRssMiB': max(rss) if rss else None,
+                'samples': self.samples}
+
+
+def environment():
+    os_release = {}
+    for line in Path('/etc/os-release').read_text().splitlines():
+        key, equal, value = line.partition('=')
+        if equal:
+            os_release[key] = value.strip('"')
+    packages = optional('dpkg-query', '-W', '-f=${binary:Package}\t${Version}\n', 'gnome-shell',
+                        'mutter', 'libmutter-14-0', 'gjs', 'libgtk-4-1', 'libadwaita-1-0')
+    if packages is None:
+        packages = '\n'.join(filter(None, (optional('dpkg-query', '-W', name) for name in
+            ['gnome-shell', 'mutter', 'libmutter-14-0', 'gjs', 'libgtk-4-1', 'libadwaita-1-0'])))
+    return {'distribution': os_release, 'kernel': optional('uname', '-sr'),
+            'shell': optional('gnome-shell', '--version'), 'gjs': optional('gjs', '--version'),
+            'packages': packages, 'protocol': os.getenv('XDG_SESSION_TYPE'), 'desktop': os.getenv('XDG_CURRENT_DESKTOP'),
+            'nvidia': optional('nvidia-smi', '--query-gpu=name,driver_version,memory.total,display_active',
+                               '--format=csv,noheader'), 'secureBoot': optional('mokutil', '--sb-state'),
+            'enabledExtensions': optional('gnome-extensions', 'list', '--enabled'),
+            'extensionInfo': optional('gnome-extensions', 'info', UUID)}
+
+
+def suite(root, args, report):
+    start = status()
+    if not start['hooks']:
+        raise RuntimeError(start['reason'] or 'The WindowFX compositor hooks are inactive.')
+    # gdbus formats typed integer replies as "(uint32 123,)".
+    raw_pid = command('gdbus', 'call', '--session', '--dest', 'org.freedesktop.DBus', '--object-path',
+                      '/org/freedesktop/DBus', '--method', 'org.freedesktop.DBus.GetConnectionUnixProcessID',
+                      'org.gnome.Shell')
+    pid = int(raw_pid.removeprefix('(uint32 ').split(',')[0])
+    studio = Studio(root)
+    estimate = {'controls': [], 'stress': {}, 'matrix': [], 'interruptions': {}, 'enableDisable': 0}
+    report['suite'] = estimate
+    status('Metrics', 'start')
+
+    def set_for(effect, event, duration=150):
+        return {event: {'selection': effect, 'duration': duration}}
+
+    def transition(event, effect, width=660, height=420):
+        before = counters(status())
+        studio.call(event, {'overrides': set_for(effect, event), 'width': width, 'height': height})
+        if effect == 'default':
+            time.sleep(.3)
+        wanted = f'{event}/{effect}/' + ('bypassed' if effect == 'none' else 'started')
+
+        def ready():
+            result = status()
+            seen = effect == 'default' or counters(result)[wanted] > before[wanted]
+            return result if seen and result['active'] == 0 else None
+
+        return wait_until(ready, f'{event}/{effect} and compositor cleanup')
+
+    def require_counts(before, after, event, effect, expected=1):
+        changes = counters(after) - counters(before)
+        if changes[f'{event}/{effect}/started'] != expected or changes[f'{event}/{effect}/finished'] != expected:
+            raise RuntimeError(f'{event}/{effect} expected {expected} starts and finishes. Observed {dict(changes)}')
+        if any(key.endswith(('/watchdog', '/renderer-error')) for key in changes):
+            raise RuntimeError(f'An animation used error recovery. Observed {dict(changes)}')
+
+    try:
+        studio.start()
+        with Sampler(pid) as sampler:
+            if args.stress:
+                for cycle in range(args.stress):
+                    for event, effect in EVENTS.items():
+                        before = status()
+                        width, height = (540, 360) if cycle % 2 == 0 else (780, 545)
+                        require_counts(before, transition(event, effect, width, height), event, effect)
+                        estimate['stress'][event] = estimate['stress'].get(event, 0) + 1
+            if args.matrix:
+                catalog = (root / 'src' / 'upstream-catalog.js').read_text()
+                renderers = json.loads(catalog.split('export const upstreamEffects = ', 1)[1].strip().removesuffix(';'))
+                for event in EVENTS:
+                    if event in ('maximize', 'unmaximize'):
+                        choices = ['smooth', 'spring', 'fade-scale', 'elastic', 'geometry-glow']
+                    else:
+                        choices = sorted(renderers) + (['magic-lamp'] if event in ('minimize', 'restore') else [])
+                    for effect in choices:
+                        before = status()
+                        require_counts(before, transition(event, effect), event, effect)
+                        estimate['matrix'].append({'event': event, 'effect': effect, 'result': 'finished'})
+            before = status()
+            after = transition('open', 'none')
+            if (counters(after) - counters(before))['open/none/bypassed'] != 1:
+                raise RuntimeError('The no-animation selector did not bypass the native handler.')
+            before = after
+            after = transition('open', 'default')
+            if any(key.startswith('open/') for key in (counters(after) - counters(before))):
+                raise RuntimeError('The system-default event still used a WindowFX renderer.')
+            estimate['controls'] = ['No Animation bypassed the native transition',
+                                    'System Default reached the stock path']
+            if args.interrupt:
+                studio.call('close', {'overrides': set_for('none', 'close')})
+                studio.call('open', {'overrides': set_for('glide', 'open', 1800)})
+                before = status()
+                studio.call('close', {'raw': True, 'overrides': set_for('glide', 'close')})
+                after = wait_until(lambda: (result if (result := status())['active'] == 0 else None), 'close cleanup')
+                delta = counters(after) - counters(before)
+                if not any(delta[f'open/glide/{reason}'] for reason in ('mutter-kill', 'superseded')):
+                    raise RuntimeError(f'Close did not cancel the in-flight open. Observed {dict(delta)}')
+                estimate['interruptions']['closeDuringOpen'] = dict(delta)
+                studio.call('open', {'overrides': set_for('none', 'open')})
+                before = status()
+                for _ in range(8):
+                    studio.call('minimize', {'raw': True, 'overrides': set_for('magic-lamp', 'minimize', 650)})
+                    studio.call('restore', {'raw': True, 'overrides': set_for('magic-lamp', 'restore', 650)})
+                after = wait_until(lambda: (result if (result := status())['active'] == 0 else None), 'rapid min/restore cleanup')
+                if studio.call('state')['minimized']:
+                    raise RuntimeError('The test window stayed minimized.')
+                estimate['interruptions']['rapidMinRestore'] = dict(counters(after) - counters(before))
+                if args.cycles:
+                    studio.call('minimize', {'raw': True, 'overrides': set_for('magic-lamp', 'minimize', 1800)})
+                    if not status()['active']:
+                        raise RuntimeError('The disablement test requires an in-flight minimize.')
+                    command('gnome-extensions', 'disable', UUID)
+                    wait_until(lambda: UUID not in command('gnome-extensions', 'list', '--enabled').splitlines(), 'disablement')
+                    command('gnome-extensions', 'enable', UUID)
+                    wait_until(lambda: status()['hooks'], 'activation after interrupted animation')
+                    studio.call('restore', {'overrides': set_for('magic-lamp', 'restore')})
+                    estimate['interruptions']['disableDuringMinimize'] = True
+                    estimate['enableDisable'] = 1
+    finally:
+        if 'sampler' in locals():
+            report['workload'] = sampler.report()
+        try:
+            report['compositor'] = status('Metrics', 'stop')
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+        studio.stop()
+        if args.cycles:
+            # Restore the initial enabled state when an explicit lifecycle test is interrupted.
+            command('gnome-extensions', 'enable', UUID, check=False)
+
+    for _ in range(args.cycles - estimate['enableDisable']):
+        command('gnome-extensions', 'disable', UUID)
+        command('gnome-extensions', 'enable', UUID)
+        wait_until(lambda: status()['hooks'], 'enable/disable cycle')
+        estimate['enableDisable'] += 1
+    if args.concurrent:
+        before = status()
+        command('gjs', '-m', str(root / 'bench-client.js'), '8', '4', '400', timeout=25)
+        after = wait_until(lambda: (result if (result := status())['active'] == 0 else None), 'concurrent cleanup')
+        estimate['concurrentOrdinaryWindows'] = dict(counters(after) - counters(before))
+
+
+def compare(root, args, report):
+    if args.benchmark == 'windowfx' and not status()['hooks']:
+        raise RuntimeError('Enable WindowFX and disable competing animation extensions first.')
+    enabled = command('gnome-extensions', 'list', '--enabled').splitlines()
+    expected = {'native': set(), 'upstream': {UPSTREAM}, 'windowfx': {UUID}}[args.benchmark]
+    actual = set(enabled) & {UUID, UPSTREAM}
+    if actual != expected:
+        raise RuntimeError(f'Enable the requested configuration first. Expected {sorted(expected)}, found {sorted(actual)}.')
+    raw = command('gdbus', 'call', '--session', '--dest', 'org.freedesktop.DBus', '--object-path',
+                  '/org/freedesktop/DBus', '--method', 'org.freedesktop.DBus.GetConnectionUnixProcessID',
+                  'org.gnome.Shell')
+    pid = int(raw.removeprefix('(uint32 ').split(',')[0])
+    if args.benchmark == 'windowfx':
+        status('Metrics', 'start')
+    try:
+        with Sampler(pid) as sampler:
+            command('gjs', '-m', str(root / 'bench-client.js'), str(args.rounds), '1', '550', timeout=5 + 2 * args.rounds)
+        report['benchmark'] = {'mode': args.benchmark, 'rounds': args.rounds, 'workload': sampler.report(),
+                               'compositor': status('Metrics', 'stop')['frames'] if args.benchmark == 'windowfx' else None}
+    finally:
+        if args.benchmark == 'windowfx':
+            optional('gdbus', 'call', '--session', '--dest', BUS, '--object-path', '/dev/windowfx/Shell',
+                     '--method', BUS + '.Metrics', 'stop')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--stress', type=int, choices=range(0, 1001), metavar='ROUNDS', default=0,
+                        help='Run ROUNDS real transitions per primary event.')
+    parser.add_argument('--matrix', action='store_true', help='Exercise all effect/event combinations.')
+    parser.add_argument('--interrupt', action='store_true', help='Test rapid minimize/restore and close during open.')
+    parser.add_argument('--cycles', type=int, choices=range(0, 101), metavar='N', default=0,
+                        help='Run N explicit enable/disable cycles, including during animation with --interrupt.')
+    parser.add_argument('--concurrent', action='store_true', help='Open 4 ordinary GTK windows together in 8 rounds.')
+    parser.add_argument('--benchmark', choices=['native', 'upstream', 'windowfx'],
+                        help='Run an identical GTK workload in the explicitly selected installed configuration.')
+    parser.add_argument('--rounds', type=int, default=30, help='Number of benchmark rounds.')
+    parser.add_argument('--stop-studio', action='store_true', help='Close the running Studio process.')
+    parser.add_argument('--output', type=Path, help='Write the JSON report to this file.')
+    args = parser.parse_args()
+    data = Path(os.getenv('XDG_DATA_HOME', Path.home() / '.local' / 'share'))
+    root = data / 'gnome-shell' / 'extensions' / UUID
+    started = datetime.now(timezone.utc)
+    report = {'startedUtc': started.isoformat(), 'environment': environment(),
+              'extensionStatus': None, 'problems': []}
+    try:
+        report['extensionStatus'] = status()
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+    try:
+        if args.stop_studio:
+            if optional('gdbus', 'call', '--session', '--dest', 'org.freedesktop.DBus', '--object-path',
+                        '/org/freedesktop/DBus', '--method', 'org.freedesktop.DBus.GetNameOwner', STUDIO_APP):
+                Studio(root).call('quit')
+        if args.stress or args.matrix or args.interrupt or args.cycles or args.concurrent:
+            suite(root, args, report)
+        if args.benchmark:
+            compare(root, args, report)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        report['problems'].append(getattr(error, 'stderr', None) or str(error))
+    report['finishedUtc'] = datetime.now(timezone.utc).isoformat()
+    report['shellJournal'] = optional('journalctl', '--user', '--since', started.strftime('%Y-%m-%d %H:%M:%S UTC'),
+                                      '--no-pager', '-n', '150', '/usr/bin/gnome-shell')
+    text = json.dumps(report, indent=2)
+    if args.output:
+        args.output.write_text(text + '\n')
+        print(f'Report written to {args.output}')
+        for problem in report['problems']:
+            print(problem, file=sys.stderr)
+    else:
+        print(text)
+    return int(bool(report['problems']))
+
+
+if __name__ == '__main__':
+    sys.exit(main())

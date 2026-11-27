@@ -16,8 +16,8 @@ export const upstreamEffects = {
         "default": 0.5,
         "label": "Randomness",
         "description": "The amount of randomness of the apparition effect.",
-        "min": 0,
-        "max": 2.0,
+        "min": 0.0,
+        "max": 1.0,
         "step": 0.01
       },
       "apparition-shake-intensity": {
@@ -25,17 +25,17 @@ export const upstreamEffects = {
         "default": 3.0,
         "label": "Shake Intensity",
         "description": "The amount of shaking of the apparition effect.",
-        "min": 0,
-        "max": 12.0,
-        "step": 0.01
+        "min": 0.0,
+        "max": 10.0,
+        "step": 0.1
       },
       "apparition-suction-intensity": {
         "type": "d",
         "default": 0.75,
         "label": "Suction Intensity",
         "description": "The amount of suction of the apparition effect.",
-        "min": 0,
-        "max": 3.0,
+        "min": 0.0,
+        "max": 1.0,
         "step": 0.01
       },
       "apparition-twirl-intensity": {
@@ -43,9 +43,9 @@ export const upstreamEffects = {
         "default": 5.0,
         "label": "Twirl Intensity",
         "description": "The amount of twirling of the apparition effect.",
-        "min": 0,
-        "max": 20.0,
-        "step": 0.01
+        "min": -10.0,
+        "max": 10.0,
+        "step": 0.1
       }
     }
   },
@@ -63,27 +63,27 @@ export const upstreamEffects = {
         "default": 15.0,
         "label": "Blur",
         "description": "Changes the Blue Amount",
-        "min": 0,
-        "max": 60.0,
-        "step": 0.01
+        "min": 0.0,
+        "max": 30.0,
+        "step": 0.5
       },
       "aura-glow-edge-hardness": {
         "type": "d",
         "default": 0.25,
         "label": "Edge Hardness",
         "description": "The Hardness of the Edge",
-        "min": 0,
-        "max": 1,
-        "step": 0.01
+        "min": 0.0,
+        "max": 1.0,
+        "step": 0.1
       },
       "aura-glow-edge-size": {
         "type": "d",
         "default": 0.75,
         "label": "Size of the Color Edge",
         "description": "Size of the Color Edge",
-        "min": 0,
-        "max": 3.0,
-        "step": 0.01
+        "min": 0.0,
+        "max": 1.0,
+        "step": 0.05
       },
       "aura-glow-random-color": {
         "type": "b",
@@ -96,27 +96,27 @@ export const upstreamEffects = {
         "default": 0.75,
         "label": "Color Saturation",
         "description": "Amount of color in the effect",
-        "min": 0,
-        "max": 3.0,
-        "step": 0.01
+        "min": 0.0,
+        "max": 1.0,
+        "step": 0.1
       },
       "aura-glow-speed": {
         "type": "d",
         "default": 2.5,
         "label": "Color Speed",
         "description": "The Speed at which the color changes",
-        "min": 0,
-        "max": 10.0,
-        "step": 0.01
+        "min": -5.0,
+        "max": 5.0,
+        "step": 0.25
       },
       "aura-glow-start-hue": {
         "type": "d",
         "default": 0.0,
         "label": "Color Offset",
         "description": "Changes the inital color of the glow",
-        "min": 0,
-        "max": 1,
-        "step": 0.01
+        "min": 0.0,
+        "max": 1.0,
+        "step": 0.1
       }
     }
   },
@@ -134,7 +134,7 @@ export const upstreamEffects = {
         "default": 0.5,
         "label": "Blow Force",
         "description": "The blow force of the broken glass effect.",
-        "min": 0,
+        "min": -2.0,
         "max": 2.0,
         "step": 0.01
       },
@@ -143,8 +143,8 @@ export const upstreamEffects = {
         "default": -1.0,
         "label": "Gravity",
         "description": "The gravity of the broken glass effect.",
-        "min": -1.0,
-        "max": 4.0,
+        "min": -2.0,
+        "max": 2.0,
         "step": 0.01
       },
       "broken-glass-scale": {
@@ -152,8 +152,8 @@ export const upstreamEffects = {
         "default": 1.0,
         "label": "Scale",
         "description": "The size of the broken glass effect.",
-        "min": 0,
-        "max": 4.0,
+        "min": 0.2,
+        "max": 5.0,
         "step": 0.01
       },
       "broken-glass-use-pointer": {
@@ -178,27 +178,27 @@ export const upstreamEffects = {
         "default": 10.0,
         "label": "Horizontal Scale",
         "description": "The X scale of the effect.",
-        "min": 0,
-        "max": 40.0,
-        "step": 0.01
+        "min": 1.0,
+        "max": 50.0,
+        "step": 1.0
       },
       "doom-pixel-size": {
         "type": "i",
         "default": 10,
         "label": "Pixel Size",
         "description": "The size of the maximum pixelation.",
-        "min": 0,
-        "max": 40,
-        "step": 1
+        "min": 1.0,
+        "max": 50.0,
+        "step": 1.0
       },
       "doom-vertical-scale": {
         "type": "d",
         "default": 10.0,
         "label": "Vertical Scale",
         "description": "The Y scale of the effect.",
-        "min": 0,
-        "max": 40.0,
-        "step": 0.01
+        "min": 1.0,
+        "max": 50.0,
+        "step": 1.0
       }
     }
   },
@@ -222,8 +222,8 @@ export const upstreamEffects = {
         "default": 1.0,
         "label": "Scale",
         "description": "The size of the effect.",
-        "min": 0,
-        "max": 4.0,
+        "min": 0.1,
+        "max": 10.0,
         "step": 0.01
       }
     }
@@ -248,8 +248,8 @@ export const upstreamEffects = {
         "default": 1.0,
         "label": "Scale",
         "description": "The size of the effect.",
-        "min": 0,
-        "max": 4.0,
+        "min": 0.1,
+        "max": 10.0,
         "step": 0.01
       }
     }
@@ -304,7 +304,7 @@ export const upstreamEffects = {
         "default": 0.5,
         "label": "Movement Speed",
         "description": "The speed at which the fire moves.",
-        "min": 0,
+        "min": -2.0,
         "max": 2.0,
         "step": 0.01
       },
@@ -319,8 +319,8 @@ export const upstreamEffects = {
         "default": 1.0,
         "label": "Scale",
         "description": "The size of the fire.",
-        "min": 0,
-        "max": 4.0,
+        "min": 0.1,
+        "max": 3.0,
         "step": 0.01
       }
     }
@@ -339,18 +339,18 @@ export const upstreamEffects = {
         "default": 50,
         "label": "Blur Amount",
         "description": "The Blur Amount before Focusing.",
-        "min": 0,
-        "max": 200,
-        "step": 1
+        "min": 0.0,
+        "max": 100.0,
+        "step": 1.0
       },
       "focus-blur-quality": {
         "type": "i",
         "default": 3,
         "label": "Blur Quality",
         "description": "The Quality of the Blur (Setting this too high may increase GPU load and affect performance)",
-        "min": 0,
-        "max": 12,
-        "step": 1
+        "min": 1.0,
+        "max": 10.0,
+        "step": 1.0
       }
     }
   },
@@ -368,8 +368,8 @@ export const upstreamEffects = {
         "default": 0.95,
         "label": "Scale",
         "description": "The scale of the window.",
-        "min": 0,
-        "max": 3.8,
+        "min": 0.1,
+        "max": 1.0,
         "step": 0.01
       },
       "glide-shift": {
@@ -377,8 +377,8 @@ export const upstreamEffects = {
         "default": -0.05,
         "label": "Shift",
         "description": "The amount of shifting.",
-        "min": -0.05,
-        "max": 1,
+        "min": -1.0,
+        "max": 1.0,
         "step": 0.01
       },
       "glide-squish": {
@@ -386,8 +386,8 @@ export const upstreamEffects = {
         "default": 0.15,
         "label": "Squish",
         "description": "The amount of squishing.",
-        "min": 0,
-        "max": 1,
+        "min": 0.0,
+        "max": 1.0,
         "step": 0.01
       },
       "glide-tilt": {
@@ -395,8 +395,8 @@ export const upstreamEffects = {
         "default": -0.3,
         "label": "Tilt",
         "description": "The amount of tilting.",
-        "min": -0.3,
-        "max": 1.2,
+        "min": -1.0,
+        "max": 1.0,
         "step": 0.01
       }
     }
@@ -421,8 +421,8 @@ export const upstreamEffects = {
         "default": 1.0,
         "label": "Scale",
         "description": "The size of the effect.",
-        "min": 0,
-        "max": 4.0,
+        "min": 0.1,
+        "max": 10.0,
         "step": 0.01
       },
       "glitch-speed": {
@@ -430,8 +430,8 @@ export const upstreamEffects = {
         "default": 2.0,
         "label": "Speed",
         "description": "The speed of the effect.",
-        "min": 0,
-        "max": 8.0,
+        "min": 0.1,
+        "max": 10.0,
         "step": 0.01
       },
       "glitch-strength": {
@@ -439,8 +439,8 @@ export const upstreamEffects = {
         "default": 2.0,
         "label": "Strength",
         "description": "The intensity of the effect.",
-        "min": 0,
-        "max": 8.0,
+        "min": 0.1,
+        "max": 10.0,
         "step": 0.01
       }
     }
@@ -477,17 +477,17 @@ export const upstreamEffects = {
         "default": 2.0,
         "label": "Line Width",
         "description": "The width of the lines.",
-        "min": 0,
-        "max": 8.0,
-        "step": 0.01
+        "min": 0.0,
+        "max": 10.0,
+        "step": 0.1
       },
       "hexagon-scale": {
         "type": "d",
         "default": 3.0,
         "label": "Scale",
         "description": "The size of the effect.",
-        "min": 0,
-        "max": 12.0,
+        "min": 0.1,
+        "max": 10.0,
         "step": 0.01
       }
     }
@@ -512,8 +512,8 @@ export const upstreamEffects = {
         "default": 1.0,
         "label": "Scale",
         "description": "The scale of the effect.",
-        "min": 0,
-        "max": 4.0,
+        "min": 0.1,
+        "max": 10.0,
         "step": 0.01
       },
       "incinerate-turbulence": {
@@ -521,8 +521,8 @@ export const upstreamEffects = {
         "default": 0.3,
         "label": "Turbulence",
         "description": "The turbulence of the effect.",
-        "min": 0,
-        "max": 1.2,
+        "min": 0.0,
+        "max": 1.0,
         "step": 0.01
       },
       "incinerate-use-pointer": {
@@ -547,8 +547,8 @@ export const upstreamEffects = {
         "default": 0.25,
         "label": "Overshoot",
         "description": "The vertical overshooting of the matrix effect.",
-        "min": 0,
-        "max": 1,
+        "min": 0.0,
+        "max": 1.0,
         "step": 0.01
       },
       "matrix-randomness": {
@@ -556,8 +556,8 @@ export const upstreamEffects = {
         "default": 1.0,
         "label": "Randomness",
         "description": "The randomness of the matrix effect.",
-        "min": 0,
-        "max": 4.0,
+        "min": 0.0,
+        "max": 1.0,
         "step": 0.01
       },
       "matrix-scale": {
@@ -565,9 +565,9 @@ export const upstreamEffects = {
         "default": 20,
         "label": "Scale",
         "description": "The size of the matrix letters.",
-        "min": 0,
-        "max": 80,
-        "step": 1
+        "min": 5.0,
+        "max": 50.0,
+        "step": 1.0
       },
       "matrix-tip-color": {
         "type": "s",
@@ -603,27 +603,27 @@ export const upstreamEffects = {
         "default": 3,
         "label": "Number of Rings",
         "description": "Number of Rings",
-        "min": 0,
-        "max": 12,
-        "step": 1
+        "min": 0.0,
+        "max": 5.0,
+        "step": 1.0
       },
       "mushroom-ring-rotation": {
         "type": "d",
         "default": 1.33,
         "label": "The Number of Rotations/Cycles the Stars do",
         "description": "The Number of Rotations/Cycles the Stars do",
-        "min": 0,
-        "max": 5.32,
-        "step": 0.01
+        "min": -3.0,
+        "max": 3.0,
+        "step": 0.25
       },
       "mushroom-scale-style": {
         "type": "d",
         "default": 1.0,
         "label": "8Bit or Smooth Scaling",
         "description": "How the window scales",
-        "min": 0,
-        "max": 4.0,
-        "step": 0.01
+        "min": 0.0,
+        "max": 1.0,
+        "step": 0.1
       },
       "mushroom-spark-color": {
         "type": "s",
@@ -636,18 +636,18 @@ export const upstreamEffects = {
         "default": 4,
         "label": "The Number of Sparks",
         "description": "The Number of Sparks",
-        "min": 0,
-        "max": 16,
-        "step": 1
+        "min": 0.0,
+        "max": 25.0,
+        "step": 1.0
       },
       "mushroom-spark-rotation": {
         "type": "d",
         "default": 0.3,
         "label": "The Number of Rotations the Sparks do",
         "description": "The Number of Rotations the Sparks do",
-        "min": 0,
-        "max": 1.2,
-        "step": 0.01
+        "min": -3.0,
+        "max": 3.0,
+        "step": 0.5
       },
       "mushroom-star-color-0": {
         "type": "s",
@@ -690,9 +690,9 @@ export const upstreamEffects = {
         "default": 5,
         "label": "The Number of Stars in each Ring",
         "description": "The Number of Stars in each Ring",
-        "min": 0,
-        "max": 20,
-        "step": 1
+        "min": 0.0,
+        "max": 7.0,
+        "step": 1.0
       }
     }
   },
@@ -710,9 +710,9 @@ export const upstreamEffects = {
         "default": 3,
         "label": "Size",
         "description": "Affects the number of paint strokes.",
-        "min": 0,
-        "max": 12,
-        "step": 1
+        "min": 1.0,
+        "max": 4.0,
+        "step": 1.0
       }
     }
   },
@@ -730,18 +730,18 @@ export const upstreamEffects = {
         "default": 10.0,
         "label": "Pixel Size",
         "description": "The size of the maximum pixelation.",
-        "min": 0,
-        "max": 40.0,
-        "step": 0.01
+        "min": 1.0,
+        "max": 50.0,
+        "step": 1.0
       },
       "pixel-wheel-spoke-count": {
         "type": "i",
         "default": 12,
         "label": "Spoke Count",
         "description": "The number of sections in the wheel.",
-        "min": 0,
-        "max": 48,
-        "step": 1
+        "min": 1.0,
+        "max": 50.0,
+        "step": 1.0
       }
     }
   },
@@ -759,9 +759,9 @@ export const upstreamEffects = {
         "default": 10,
         "label": "Pixel Size",
         "description": "The size of the maximum pixelation.",
-        "min": 0,
-        "max": 40,
-        "step": 1
+        "min": 1.0,
+        "max": 50.0,
+        "step": 1.0
       }
     }
   },
@@ -779,18 +779,18 @@ export const upstreamEffects = {
         "default": 40.0,
         "label": "Noise",
         "description": "The noise of the effect.",
-        "min": 0,
-        "max": 160.0,
-        "step": 0.01
+        "min": 1.0,
+        "max": 100.0,
+        "step": 1.0
       },
       "pixelate-pixel-size": {
         "type": "i",
         "default": 10,
         "label": "Pixel Size",
         "description": "The size of the maximum pixelation.",
-        "min": 0,
-        "max": 40,
-        "step": 1
+        "min": 1.0,
+        "max": 50.0,
+        "step": 1.0
       }
     }
   },
@@ -814,27 +814,27 @@ export const upstreamEffects = {
         "default": 15.0,
         "label": "Details",
         "description": "The amount of details in the portal.",
-        "min": 0,
-        "max": 60.0,
-        "step": 0.01
+        "min": 1.0,
+        "max": 100.0,
+        "step": 1.0
       },
       "portal-rotation-speed": {
         "type": "d",
         "default": 0.3,
         "label": "Rotation Speed",
         "description": "The angular speed of the portal.",
-        "min": 0,
-        "max": 1.2,
-        "step": 0.01
+        "min": -2.0,
+        "max": 2.0,
+        "step": 0.1
       },
       "portal-whirling": {
         "type": "d",
         "default": 1.0,
         "label": "Whirling",
         "description": "The amount of distortion.",
-        "min": 0,
-        "max": 4.0,
-        "step": 0.01
+        "min": -2.0,
+        "max": 2.0,
+        "step": 0.1
       }
     }
   },
@@ -852,17 +852,17 @@ export const upstreamEffects = {
         "default": 1.0,
         "label": "RGBWarp Brightness",
         "description": "brightness of the effect.",
-        "min": 0,
-        "max": 4.0,
-        "step": 0.01
+        "min": 0.0,
+        "max": 1.0,
+        "step": 0.1
       },
       "rgbwarp-speed-b": {
         "type": "d",
         "default": 0.8,
         "label": "RGBWarp Blue Speed",
         "description": "Blue speed of the effect.",
-        "min": 0,
-        "max": 3.2,
+        "min": 0.0,
+        "max": 1.0,
         "step": 0.01
       },
       "rgbwarp-speed-g": {
@@ -870,8 +870,8 @@ export const upstreamEffects = {
         "default": 0.9,
         "label": "RGBWarp Green Speed",
         "description": "Green speed of the effect.",
-        "min": 0,
-        "max": 3.6,
+        "min": 0.0,
+        "max": 1.0,
         "step": 0.01
       },
       "rgbwarp-speed-r": {
@@ -879,8 +879,8 @@ export const upstreamEffects = {
         "default": 1.0,
         "label": "RGBWarp Red Speed",
         "description": "Red speed of the effect.",
-        "min": 0,
-        "max": 4.0,
+        "min": 0.0,
+        "max": 1.0,
         "step": 0.01
       }
     }
@@ -905,8 +905,8 @@ export const upstreamEffects = {
         "default": 3.0,
         "label": "Snap Scale",
         "description": "The size of the snap effect.",
-        "min": 0,
-        "max": 12.0,
+        "min": 0.1,
+        "max": 20.0,
         "step": 0.01
       }
     }
@@ -931,26 +931,26 @@ export const upstreamEffects = {
         "default": 5,
         "label": "Claw Scratch Count",
         "description": "Number of claw scratches drawn on top of each other.",
-        "min": 0,
-        "max": 20,
-        "step": 1
+        "min": 1.0,
+        "max": 50.0,
+        "step": 1.0
       },
       "trex-scratch-scale": {
         "type": "d",
         "default": 1.0,
         "label": "Claw Scratch Scale",
         "description": "Size of the claw scratches.",
-        "min": 0,
-        "max": 4.0,
-        "step": 0.01
+        "min": 0.1,
+        "max": 10.0,
+        "step": 0.1
       },
       "trex-scratch-warp": {
         "type": "d",
         "default": 0.15,
         "label": "Claw Scratch Warp",
         "description": "Intensity of the claw scratch warp effect.",
-        "min": 0,
-        "max": 1,
+        "min": 0.0,
+        "max": 1.0,
         "step": 0.01
       }
     }
@@ -992,8 +992,8 @@ export const upstreamEffects = {
         "default": 1.0,
         "label": "Scale",
         "description": "The size of the effect.",
-        "min": 0,
-        "max": 4.0,
+        "min": 0.1,
+        "max": 10.0,
         "step": 0.01
       },
       "tv-glitch-speed": {
@@ -1001,8 +1001,8 @@ export const upstreamEffects = {
         "default": 2.0,
         "label": "Speed",
         "description": "The speed of the effect.",
-        "min": 0,
-        "max": 8.0,
+        "min": 0.1,
+        "max": 10.0,
         "step": 0.01
       },
       "tv-glitch-strength": {
@@ -1010,8 +1010,8 @@ export const upstreamEffects = {
         "default": 2.0,
         "label": "Strength",
         "description": "The intensity of the effect.",
-        "min": 0,
-        "max": 8.0,
+        "min": 0.1,
+        "max": 10.0,
         "step": 0.01
       }
     }
@@ -1030,8 +1030,8 @@ export const upstreamEffects = {
         "default": 0.5,
         "label": "Window vs Sparkle split",
         "description": "Window vs Sparkle split",
-        "min": 0,
-        "max": 2.0,
+        "min": 0.2,
+        "max": 0.8,
         "step": 0.01
       },
       "team-rocket-horizontal-sparkle-position": {
@@ -1039,8 +1039,8 @@ export const upstreamEffects = {
         "default": 0.0,
         "label": "X",
         "description": "X position",
-        "min": 0,
-        "max": 1,
+        "min": -1.0,
+        "max": 1.0,
         "step": 0.01
       },
       "team-rocket-sparkle-rot": {
@@ -1048,26 +1048,26 @@ export const upstreamEffects = {
         "default": 0.33,
         "label": "Sparkle Rotation",
         "description": "Sparkle Rotation",
-        "min": 0,
-        "max": 1.32,
-        "step": 0.01
+        "min": -1.0,
+        "max": 1.0,
+        "step": 0.1
       },
       "team-rocket-sparkle-size": {
         "type": "d",
         "default": 0.75,
         "label": "Sparkle Size",
         "description": "Sparkle Size",
-        "min": 0,
-        "max": 3.0,
-        "step": 0.01
+        "min": 0.5,
+        "max": 1.0,
+        "step": 0.1
       },
       "team-rocket-vertical-sparkle-position": {
         "type": "d",
         "default": 0.5,
         "label": "Y",
         "description": "Y position",
-        "min": 0,
-        "max": 2.0,
+        "min": -1.0,
+        "max": 1.0,
         "step": 0.01
       },
       "team-rocket-window-rotation": {
@@ -1110,8 +1110,8 @@ export const upstreamEffects = {
         "default": 1.0,
         "label": "Scale",
         "description": "The size of the wisps.",
-        "min": 0,
-        "max": 4.0,
+        "min": 0.1,
+        "max": 10.0,
         "step": 0.01
       }
     }

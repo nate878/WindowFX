@@ -94,7 +94,7 @@ async function until(predicate, summary, bound = 4500) {
 async function show(options, silent) {
     await control('open', {...options, silent: silent ? 'open' : null});
     createWindow(options);
-    return until(s => s.mapped, 'the test window to open');
+    return until(s => s.mapped && s.visible, 'the test window to be presented');
 }
 
 async function run(action, options) {
@@ -155,7 +155,7 @@ async function run(action, options) {
 app.connect('startup', () => {
     app.hold();
     const provider = new Gtk.CssProvider();
-    provider.load_from_data(`
+    provider.load_from_string(`
         .windowfx-gradient {
             background-image: linear-gradient(140deg, #29215c, #6556bd 50%, #158985);
             border-radius: 22px; padding: 20px;
@@ -178,7 +178,9 @@ app.connect('command-line', (_app, commandLine) => {
                     throw new Error('Studio accepts up to two transitions per request.');
                 for (const action of request.actions) {
                     await run(action, request.options ?? {});
-                    await wait(request.options?.pause ?? 500);
+                    await wait(75);
+                    await until(s => !s.animating, 'the transition to settle');
+                    await wait(Math.max(0, Math.min(500, request.options?.pause ?? 100)));
                 }
             } else {
                 const result = await run(request.action ?? 'open', request.options ?? {});

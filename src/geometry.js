@@ -72,7 +72,8 @@ export function startGeometry(state, capture, choice, actor, sample) {
         state.defer(() => actor.remove_effect(glow));
     }
 
-    const progress = easing(choice.easing) ?? (t => 1 - (1 - t) ** 3);
+    const selected = easing(choice.easing);
+    const progress = selected ?? (t => 1 - (1 - t) ** 3);
     const interpolate = choice.id === 'spring'
         ? t => 1 + (choice.params.bounce + 1) * (t - 1) ** 3 + choice.params.bounce * (t - 1) ** 2
         : choice.id === 'elastic'
@@ -81,7 +82,8 @@ export function startGeometry(state, capture, choice, actor, sample) {
             : progress;
 
     timeline(state, actor, choice.duration, t => {
-        const eased = interpolate(t);
+        const springy = choice.id === 'spring' || choice.id === 'elastic';
+        const eased = interpolate(springy && selected ? selected(t) : t);
         const x = lerp(oldFrame.x, target.x, eased);
         const y = lerp(oldFrame.y, target.y, eased);
         const width = Math.max(1, lerp(oldFrame.width, target.width, eased));

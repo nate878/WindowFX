@@ -8,7 +8,7 @@ mkdir -p -- "$(dirname -- "$dest")"
 dest=$(realpath -m -- "$dest")
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-cp -R metadata.json extension.js prefs.js studio.js src schemas resources LICENSE LICENSES REUSE.toml "$tmp/"
+cp -R metadata.json extension.js prefs.js studio.js bench-client.js src schemas resources LICENSE LICENSES REUSE.toml "$tmp/"
 rm -f -- "$tmp/schemas/gschemas.compiled" "$tmp/resources/windowfx.gresource"
 glib-compile-schemas --strict "$tmp/schemas"
 python3 - "$tmp/resources" <<'PY'

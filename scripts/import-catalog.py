@@ -16,12 +16,9 @@ controls = {}
 for ui in (upstream / 'resources/ui/adw').glob('*.ui'):
     tree = ET.parse(ui)
     for obj in tree.findall('.//object'):
-        if 'id' not in obj.attrib:
+        if obj.attrib.get('class') != 'GtkAdjustment' or 'id' not in obj.attrib:
             continue
-        adjustment = obj.find("./property[@name='adjustment']/object")
-        if adjustment is None:
-            continue
-        data = {prop.attrib['name']: prop.text for prop in adjustment.findall('property')}
+        data = {prop.attrib['name']: prop.text for prop in obj.findall('property')}
         if 'upper' in data:
             controls[obj.attrib['id']] = {
                 'min': float(data.get('lower', 0)), 'max': float(data['upper']),

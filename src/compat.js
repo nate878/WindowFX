@@ -24,6 +24,7 @@ export function inspectCompositor(wm) {
         Meta.SizeChange?.MAXIMIZE === undefined || Meta.SizeChange?.UNMAXIMIZE === undefined)
         return 'The installed Mutter build lacks a required rendering API.';
     if (!wm?._shellwm || wm._shellwm !== global.window_manager ||
+        typeof wm._skippedActors?.has !== 'function' || typeof wm._shouldAnimate !== 'function' ||
         wm._shouldAnimateActor?.length !== 2 || wm._prepareAnimationInfo?.length !== 4 ||
         wm._sizeChangeWindow?.length !== 5 || wm._sizeChangedWindow?.length !== 2)
         return 'The installed Shell window manager has a different animation API.';

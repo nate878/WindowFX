@@ -20,7 +20,9 @@ export default class WindowFX extends Extension {
         this.desktopSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
         this.shellSettings = new Gio.Settings({schema_id: 'org.gnome.shell'});
         this.preview = new PreviewService(this.diagnostics,
-            () => this.compositor?.lifecycle?.active.size ?? 0,
+            actor => actor
+                ? this.compositor?.lifecycle.active.has(actor) ?? false
+                : this.compositor?.lifecycle.active.size ?? 0,
             () => Boolean(this.compositor?.enabled && this.store.current.enabled));
         this.store.listeners.add(() => this.refresh());
         this.extensionSignal = Main.extensionManager.connect('extension-state-changed', () => this.refresh());
@@ -55,6 +57,8 @@ export default class WindowFX extends Extension {
         let reason = inspectCompositor(Main.wm);
         if (!reason && conflicts.length)
             reason = 'A competing extension is enabled. Disable it temporarily to use WindowFX.';
+        if (!reason && this.compositor && !this.compositor.ownsHooks())
+            reason = 'Another extension replaced a WindowFX compositor hook.';
         if (!reason && !this.store.current.enabled)
             reason = 'Animation master switch is off.';
         if (reason) {

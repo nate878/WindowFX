@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {callerEvent, geometryEvent, replacement} from './compat.js';
@@ -76,6 +77,8 @@ export class Compositor {
             prepare.call(this, shellwm, actor, oldFrame, which);
         }
 
+        this.ownsHooks = () => wm._shouldAnimateActor === shouldAnimateWindow &&
+            wm._prepareAnimationInfo === prepareWindowGeometry;
         this.disconnect.push(replacement(wm, '_shouldAnimateActor', shouldAnimateWindow));
         this.disconnect.push(replacement(wm, '_prepareAnimationInfo', prepareWindowGeometry));
         this.connect(this.shellwm, 'kill-window-effects', (_wm, actor) => this.lifecycle.cancel(actor, 'mutter-kill'));
@@ -117,6 +120,11 @@ export class Compositor {
         const state = this.lifecycle.begin(actor, event, complete, timeout);
         state.effect = id;
         this.diagnostics.count(event, id, 'started');
+        const destroy = actor.connect('destroy', () => state.finish('actor-destroy'));
+        state.defer(() => {
+            if (GObject.signal_handler_is_connected(actor, destroy))
+                actor.disconnect(destroy);
+        });
         return state;
     }
 

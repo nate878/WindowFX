@@ -40,7 +40,11 @@ export class PreviewService {
         this.object.export(Gio.DBus.session, BUS_PATH);
         this.name = Gio.bus_own_name_on_connection(Gio.DBus.session, BUS_NAME, Gio.BusNameOwnerFlags.NONE, null, null);
         this.ownerChanged = Gio.DBus.session.signal_subscribe(daemon, daemon, 'NameOwnerChanged', daemonPath,
-            APP_ID, Gio.DBusSignalFlags.NONE, () => this.clearSession());
+            APP_ID, Gio.DBusSignalFlags.NONE, (_bus, _sender, _path, _iface, _signal, args) => {
+                const [, , owner] = args.deepUnpack();
+                if (this.session && this.session.sender !== owner)
+                    this.clearSession();
+            });
     }
 
     matches(session, window) {
@@ -107,7 +111,7 @@ export class PreviewService {
                     throw new Error('Only the registered WindowFX Studio client can control its window.');
                 session = {sender, pid, sequence: null, overrides: {}, silent: null};
             }
-            let window = this.find(session);
+            const window = this.find(session);
             if (action !== 'state')
                 Object.assign(session, this.parse(text));
             if (!window && action !== 'open' && action !== 'state')
@@ -138,7 +142,10 @@ export class PreviewService {
                 window.unmaximize(Meta.MaximizeFlags.BOTH);
                 break;
             }
+            const actor = window?.get_compositor_private();
             invocation.return_value(json({
+                visible: Boolean(actor?.visible && actor.get_texture()),
+                animating: Boolean(actor && this.getActive(actor)),
                 mapped: Boolean(window), minimized: window?.minimized ?? false,
                 maximized: window?.get_maximized() === Meta.MaximizeFlags.BOTH,
                 sequence: window?.get_stable_sequence() ?? null,

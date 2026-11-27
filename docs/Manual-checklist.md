@@ -1,0 +1,12 @@
+# Zorin Wayland visual checklist
+
+1. Save an environment report with `./diagnose --output environment.json`. Confirm Zorin 18.1, GNOME Shell 46, Wayland, the expected NVIDIA card and driver and the installed Mutter, GJS, GTK and Libadwaita package versions.
+2. Record the enabled extensions. Temporarily disable Burn My Windows or other listed animation competitors, then enable WindowFX. Check that Zorin Taskbar and appearance behavior remain available.
+3. Open and close Preferences repeatedly. Try settings search, keyboard focus, light and dark appearances, a narrower window and the effect editor. Save a copy of an existing preset, rename it and reload it. Export and import a small test configuration.
+4. In Studio, run all six events, replay a single event and test both directions. Switch test-window dimensions and appearance. Compare two drafts of Fire with different colors and durations. Confirm the draft applies to the test window and the normal event settings retain their saved values.
+5. Minimize and restore across panels on each monitor. Verify Magic Lamp starts and ends at the relevant icon, or the expected edge fallback. Include 100%, fractional and mixed scale where available.
+6. Maximize and unmaximize GTK client-decorated windows and XWayland applications with server-side decorations. Try Smooth Scale, Spring, Fade and Scale, Elastic and Edge Glow. Confirm window geometry, focus and stacking at both ends. Resize normally and half-tile to check stock behavior.
+7. Stress interrupted transitions, close an opening window and disable WindowFX while a slow effect is running. Check immediately for surviving actors, invisible windows or broken focus. Switch workspace, open Overview, lock the session and try a monitor disconnect during a slow transition.
+8. Try application rules for a known GTK app, an XWayland app and a dialog. Confirm exclusion and inheritance. Configure two random pools with different favorites and weights, then observe repeated actions. Use the local stress suite for a repeatable run.
+9. Test a fullscreen game and reduced motion. Run the benchmark in all three extension states on an idle desktop, then repeat on the target high-refresh display. Inspect the journal for shader compilation or completion accounting errors.
+10. Log out and back in when convenient and confirm saved settings. Re-enable any extension you temporarily disabled and check that WindowFX reports a conflict when appropriate.

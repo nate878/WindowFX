@@ -4,7 +4,7 @@
 version = 1
 
 [[annotations]]
-path = "tests/references/**"
+path = "resources/previews/**"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Simon Schneegans <code@simonschneegans.de>"
 SPDX-License-Identifier = "CC0-1.0"
