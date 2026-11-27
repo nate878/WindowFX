@@ -52,7 +52,7 @@ export default class Effect {
         'begin-animation', (shader, settings, forOpening, testMode, actor) => {
           // If we are currently performing integration test, the animation uses a fixed
           // seed.
-          let seed = [testMode ? 0 : Math.random(), testMode ? 0 : Math.random()];
+          let seed = [testMode ? 0 : settings.random(), testMode ? 0 : settings.random()];
 
           // If this option is set, we use the mouse pointer position. Because the actor
           // position may change after the begin-animation signal is called, we set the

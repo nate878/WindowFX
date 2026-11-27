@@ -74,7 +74,7 @@ export default class Effect {
         // clang-format off
         shader.set_uniform_float(shader._u3DNoise,       1, [settings.get_boolean('fire-3d-noise')]);
         shader.set_uniform_float(shader._uRandomColor,   1, [settings.get_boolean('fire-random-color')]);
-        shader.set_uniform_float(shader._uSeed,          1, [Math.random()]);
+        shader.set_uniform_float(shader._uSeed,          1, [settings.random()]);
         shader.set_uniform_float(shader._uScale,         1, [settings.get_double('fire-scale')]);
         shader.set_uniform_float(shader._uMovementSpeed, 1, [settings.get_double('fire-movement-speed')]);
         // clang-format on

@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {Inspector} from 'resource:///org/gnome/shell/ui/lookingGlass.js';
+
+import {EVENTS} from './catalog.js';
+import {sanitizeEvent} from './config.js';
+import {windowIdentity, windowScope} from './identity.js';
+import {APP_ID, BUS_NAME, BUS_PATH, BUS_XML} from './protocol.js';
+
+const daemon = 'org.freedesktop.DBus';
+const daemonPath = '/org/freedesktop/DBus';
+const actions = ['open', 'close', 'minimize', 'restore', 'maximize', 'unmaximize', 'state'];
+const json = value => new GLib.Variant('(s)', [JSON.stringify(value)]);
+
+function dbusCall(method, args, reply) {
+    return new Promise((resolve, reject) => {
+        Gio.DBus.session.call(daemon, daemonPath, daemon, method, new GLib.Variant('(s)', args),
+            new GLib.VariantType(reply), Gio.DBusCallFlags.NONE, 1800, null, (connection, result) => {
+                try {
+                    resolve(connection.call_finish(result).deepUnpack()[0]);
+                } catch (error) {
+                    reject(error);
+                }
+            });
+    });
+}
+
+export class PreviewService {
+    constructor(diagnostics, getActive, canRender) {
+        this.diagnostics = diagnostics;
+        this.getActive = getActive;
+        this.canRender = canRender;
+        this.session = null;
+        this.picker = null;
+        this.alive = true;
+        this.object = Gio.DBusExportedObject.wrapJSObject(BUS_XML, this);
+        this.object.export(Gio.DBus.session, BUS_PATH);
+        this.name = Gio.bus_own_name_on_connection(Gio.DBus.session, BUS_NAME, Gio.BusNameOwnerFlags.NONE, null, null);
+        this.ownerChanged = Gio.DBus.session.signal_subscribe(daemon, daemon, 'NameOwnerChanged', daemonPath,
+            APP_ID, Gio.DBusSignalFlags.NONE, () => this.clearSession());
+    }
+
+    matches(session, window) {
+        if (!window || session.pid !== window.get_pid())
+            return false;
+        const gtkApp = window.get_gtk_application_id();
+        const gtkBus = window.get_gtk_unique_bus_name();
+        if (gtkBus && session.sender !== gtkBus)
+            return false;
+        const wmClass = window.get_wm_class();
+        return gtkApp === APP_ID || (!gtkApp && wmClass?.toLowerCase() === APP_ID.toLowerCase());
+    }
+
+    find(session) {
+        const windows = global.get_window_actors().map(actor => actor.meta_window)
+            .filter(window => this.matches(session, window));
+        if (session.sequence !== null)
+            return windows.find(window => window.get_stable_sequence() === session.sequence) ?? null;
+        return windows.length === 1 ? windows[0] : null;
+    }
+
+    override(window, event) {
+        const session = this.session;
+        if (!session || !this.matches(session, window))
+            return undefined;
+        const seq = window.get_stable_sequence();
+        if (session.sequence === null && event === 'open')
+            session.sequence = seq;
+        if (session.sequence !== seq)
+            return undefined;
+        if (session.silent === event) {
+            session.silent = null;
+            return {selection: 'none', effects: {}};
+        }
+        return session.overrides[event] ?? {effects: {}};
+    }
+
+    parse(text) {
+        if (text.length > 128 * 1024)
+            throw new Error('The test profile is too large.');
+        const parsed = JSON.parse(text);
+        const overrides = {};
+        for (const event of Object.keys(EVENTS)) {
+            if (Object.hasOwn(parsed.overrides ?? {}, event))
+                overrides[event] = sanitizeEvent(event, parsed.overrides[event], true);
+        }
+        return {overrides, silent: Object.hasOwn(EVENTS, parsed.silent) ? parsed.silent : null};
+    }
+
+    async ControlAsync([action, text], invocation) {
+        try {
+            if (!actions.includes(action))
+                throw new Error('Unknown Studio action.');
+            if (!this.canRender())
+                throw new Error(this.diagnostics.status.reason || 'WindowFX animations are disabled.');
+            const sender = invocation.get_sender();
+            let session = this.session;
+            if (!session || session.sender !== sender) {
+                const [owner, pid] = await Promise.all([
+                    dbusCall('GetNameOwner', [APP_ID], '(s)'),
+                    dbusCall('GetConnectionUnixProcessID', [sender], '(u)'),
+                ]);
+                if (!this.alive || owner !== sender)
+                    throw new Error('Only the registered WindowFX Studio client can control its window.');
+                session = {sender, pid, sequence: null, overrides: {}, silent: null};
+            }
+            let window = this.find(session);
+            if (action !== 'state')
+                Object.assign(session, this.parse(text));
+            if (!window && action !== 'open' && action !== 'state')
+                throw new Error('Open the Studio test window first.');
+            this.session = session;
+            if (window && session.sequence === null)
+                session.sequence = window.get_stable_sequence();
+            const now = global.get_current_time();
+            switch (action) {
+            case 'open':
+                if (!window)
+                    session.sequence = null;
+                break;
+            case 'close':
+                window.delete(now);
+                break;
+            case 'minimize':
+                window.minimize();
+                break;
+            case 'restore':
+                window.unminimize();
+                window.activate(now);
+                break;
+            case 'maximize':
+                window.maximize(Meta.MaximizeFlags.BOTH);
+                break;
+            case 'unmaximize':
+                window.unmaximize(Meta.MaximizeFlags.BOTH);
+                break;
+            }
+            invocation.return_value(json({
+                mapped: Boolean(window), minimized: window?.minimized ?? false,
+                maximized: window?.get_maximized() === Meta.MaximizeFlags.BOTH,
+                sequence: window?.get_stable_sequence() ?? null,
+            }));
+        } catch (error) {
+            invocation.return_dbus_error(BUS_NAME + '.PreviewError', error.message);
+        }
+    }
+
+    PickWindowAsync(_parameters, invocation) {
+        if (this.picker || Main.sessionMode.isLocked) {
+            invocation.return_dbus_error(BUS_NAME + '.PickerBusy', 'The window picker is unavailable.');
+            return;
+        }
+        try {
+            const glass = Main.createLookingGlass();
+            const inspector = new Inspector(glass);
+            this.picker = inspector;
+            let result = null;
+            const timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 20, () => {
+                inspector._close();
+                return GLib.SOURCE_REMOVE;
+            });
+            inspector.connect('target', (_inspector, actor) => {
+                while (actor && !(actor instanceof Meta.WindowActor))
+                    actor = actor.get_parent();
+                if (actor?.meta_window) {
+                    const window = actor.meta_window;
+                    result = {id: windowIdentity(window)[0], scope: windowScope(window)};
+                }
+            });
+            inspector.connect('closed', () => {
+                if (GLib.MainContext.default().find_source_by_id(timer))
+                    GLib.Source.remove(timer);
+                glass.setBorderPaintTarget(null);
+                this.picker = null;
+                inspector.destroy();
+                invocation.return_value(json(result));
+            });
+        } catch (error) {
+            invocation.return_dbus_error(BUS_NAME + '.PickerError', error.message);
+        }
+    }
+
+    Status() {
+        return JSON.stringify(this.diagnostics.snapshot(this.getActive()));
+    }
+
+    Metrics(command) {
+        if (command === 'start')
+            this.diagnostics.sampleStart();
+        const result = this.Status();
+        if (command === 'stop')
+            this.diagnostics.sampleStop();
+        return result;
+    }
+
+    clearSession() {
+        this.session = null;
+    }
+
+    destroy() {
+        this.alive = false;
+        this.picker?._close();
+        this.clearSession();
+        Gio.DBus.session.signal_unsubscribe(this.ownerChanged);
+        Gio.bus_unown_name(this.name);
+        this.object.unexport();
+    }
+}

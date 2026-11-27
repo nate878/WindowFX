@@ -48,7 +48,7 @@ export default class Effect {
       // Write all uniform values at the start of each animation.
       shader.connect('begin-animation', (shader, settings, forOpening, testMode) => {
         // clang-format off
-        shader.set_uniform_float(shader._uSeed,       2, [testMode ? 0 : Math.random(), testMode ? 0 : Math.random()]);
+        shader.set_uniform_float(shader._uSeed,       2, [testMode ? 0 : settings.random(), testMode ? 0 : settings.random()]);
         shader.set_uniform_float(shader._uShake,      1, [settings.get_double('apparition-shake-intensity')]);
         shader.set_uniform_float(shader._uTwirl,      1, [settings.get_double('apparition-twirl-intensity')]);
         shader.set_uniform_float(shader._uSuction,    1, [settings.get_double('apparition-suction-intensity')]);

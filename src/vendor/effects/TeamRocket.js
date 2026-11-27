@@ -62,7 +62,7 @@ export default class Effect {
         // clang-format on
 
         // This will be used with a hash function to get a random number.
-        shader.set_uniform_float(shader._uSeed, 2, [Math.random(), Math.random()]);
+        shader.set_uniform_float(shader._uSeed, 2, [settings.random(), settings.random()]);
       });
     });
   }

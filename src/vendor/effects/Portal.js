@@ -50,7 +50,7 @@ export default class Effect {
       // Write all uniform values at the start of each animation.
       shader.connect('begin-animation', (shader, settings, forOpening, testMode) => {
         // clang-format off
-        shader.set_uniform_float(shader._uSeed,  2, [testMode ? 0 : Math.random(), testMode ? 0 : Math.random()]);
+        shader.set_uniform_float(shader._uSeed,  2, [testMode ? 0 : settings.random(), testMode ? 0 : settings.random()]);
         shader.set_uniform_float(shader._uColor, 3, utils.parseColor(settings.get_string('portal-color')));
         shader.set_uniform_float(shader._uDetails,       1, [settings.get_double('portal-details')]);
         shader.set_uniform_float(shader._uRotationSpeed, 1, [settings.get_double('portal-rotation-speed')]);

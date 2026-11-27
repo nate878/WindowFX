@@ -91,7 +91,7 @@ export default class Effect {
         shader.set_uniform_float(shader._uRingRotation,  1, [settings.get_double('mushroom-ring-rotation')]);
         shader.set_uniform_float(shader._uStarCount,     1, [settings.get_int('mushroom-star-count')]);
 
-        shader.set_uniform_float(shader._uSeed,  2, [Math.random(), Math.random()]);
+        shader.set_uniform_float(shader._uSeed,  2, [settings.random(), settings.random()]);
         // clang-format on
       });
     });

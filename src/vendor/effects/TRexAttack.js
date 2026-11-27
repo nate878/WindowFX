@@ -58,7 +58,7 @@ export default class Effect {
       shader.connect('begin-animation', (shader, settings, forOpening, testMode) => {
         // clang-format off
         shader.set_uniform_float(shader._uFlashColor,    4, utils.parseColor(settings.get_string('trex-scratch-color')));
-        shader.set_uniform_float(shader._uSeed,          2, [testMode ? 0 : Math.random(), testMode ? 0 : Math.random()]);
+        shader.set_uniform_float(shader._uSeed,          2, [testMode ? 0 : settings.random(), testMode ? 0 : settings.random()]);
         shader.set_uniform_float(shader._uClawSize,      1, [settings.get_double('trex-scratch-scale')]);
         shader.set_uniform_float(shader._uNumClaws,      1, [settings.get_int('trex-scratch-count')]);
         shader.set_uniform_float(shader._uWarpIntensity, 1, [settings.get_double('trex-scratch-warp')]);

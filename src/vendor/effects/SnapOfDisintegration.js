@@ -60,7 +60,7 @@ export default class Effect {
       shader.connect('begin-animation', (shader, settings, forOpening, testMode) => {
         // clang-format off
         shader.set_uniform_float(shader._uDustColor, 4, utils.parseColor(settings.get_string('snap-color')));
-        shader.set_uniform_float(shader._uSeed,      2, [testMode ? 0 : Math.random(), testMode ? 0 : Math.random()]);
+        shader.set_uniform_float(shader._uSeed,      2, [testMode ? 0 : settings.random(), testMode ? 0 : settings.random()]);
         shader.set_uniform_float(shader._uDustScale, 1, [settings.get_double('snap-scale')]);
         // clang-format on
       });

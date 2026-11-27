@@ -83,7 +83,7 @@ export default class Effect {
           }
 
           // clang-format off
-          shader.set_uniform_float(shader._uSeed,       2, [testMode ? 0 : Math.random(), testMode ? 0 : Math.random()]);
+          shader.set_uniform_float(shader._uSeed,       2, [testMode ? 0 : settings.random(), testMode ? 0 : settings.random()]);
           shader.set_uniform_float(shader._uEpicenter,  2, [epicenterX, epicenterY]);
           shader.set_uniform_float(shader._uShardScale, 1, [settings.get_double('broken-glass-scale')]);
           shader.set_uniform_float(shader._uBlowForce,  1, [settings.get_double('broken-glass-blow-force')]);

@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+cd -- "$(dirname -- "$0")/.."
+source_dir=$PWD
+dest=${1:-"$PWD/dist/windowfx@windowfx.dev.zip"}
+mkdir -p -- "$(dirname -- "$dest")"
+dest=$(realpath -m -- "$dest")
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+cp -R metadata.json extension.js prefs.js studio.js src schemas resources LICENSE LICENSES REUSE.toml "$tmp/"
+rm -f -- "$tmp/schemas/gschemas.compiled" "$tmp/resources/windowfx.gresource"
+glib-compile-schemas --strict "$tmp/schemas"
+python3 - "$tmp/resources" <<'PY'
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+directory = Path(sys.argv[1])
+tree = ET.Element('gresources')
+resource = ET.SubElement(tree, 'gresource', prefix='/dev/windowfx')
+for folder in ('shaders', 'img', 'previews'):
+    for path in sorted((directory / folder).iterdir()):
+        if path.is_file():
+            ET.SubElement(resource, 'file').text = path.relative_to(directory).as_posix()
+ET.ElementTree(tree).write(directory / 'windowfx.xml', encoding='utf-8', xml_declaration=True)
+PY
+glib-compile-resources --sourcedir="$tmp/resources" --target="$tmp/resources/windowfx.gresource" "$tmp/resources/windowfx.xml"
+rm -- "$tmp/resources/windowfx.xml"
+# The GLSL and previews are in the resource archive. Keep the separate credit notices.
+rm -r -- "$tmp/resources/shaders" "$tmp/resources/img" "$tmp/resources/previews"
+python3 - "$tmp" "$dest" <<'PY'
+from pathlib import Path
+import sys
+import zipfile
+root, target = map(Path, sys.argv[1:])
+with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
+    for path in sorted(root.rglob('*')):
+        if path.is_file():
+            entry = zipfile.ZipInfo(path.relative_to(root).as_posix(), (2026, 1, 1, 0, 0, 0))
+            entry.external_attr = 0o100644 << 16
+            archive.writestr(entry, path.read_bytes(), zipfile.ZIP_DEFLATED, compresslevel=9)
+PY
+printf '%s\n' "$dest"

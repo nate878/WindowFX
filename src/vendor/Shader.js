@@ -14,7 +14,6 @@
 
 'use strict';
 
-import Gio from 'gi://Gio';
 import Shell from 'gi://Shell';
 import Cogl from 'gi://Cogl';
 import GObject from 'gi://GObject';
@@ -51,7 +50,7 @@ const _annotations = {
   Signals: {
     'begin-animation': {
       param_types: [
-        Gio.Settings.$gtype, GObject.TYPE_BOOLEAN, GObject.TYPE_BOOLEAN,
+        GObject.TYPE_JSOBJECT, GObject.TYPE_BOOLEAN, GObject.TYPE_BOOLEAN,
         Clutter.Actor.$gtype
       ]
     },
@@ -63,7 +62,11 @@ const _annotations = {
 // This is called from vfunc_paint_target() on both backends. It emits the update-
 // animation signal, sets the blend mode of the pipeline and writes the progress uniform.
 function _paintTarget(self) {
-  self.emit('update-animation', self._progress);
+  try {
+    self.emit('update-animation', self._progress);
+  } catch (error) {
+    console.error('[WindowFX] shader paint: ' + error.message);
+  }
 
   // Starting with GNOME 44.2, the alpha channel is not written to by default. We need
   // to undo this. It is a pity that we have to do this here, as it is not really
@@ -108,7 +111,9 @@ function _initRest(self) {
     if (self._testMode) {
       self.updateAnimation(0.5);
     } else {
-      self.updateAnimation(t.get_progress());
+      const progress = t.get_progress();
+      self._sample?.();
+      self.updateAnimation(self._easing ? self._easing(progress) : progress);
     }
   });
 
@@ -133,7 +138,6 @@ const _methods = {
     }
 
     this._timeline.set_duration(duration);
-    this._timeline.start();
 
     // Make sure that no fullscreen window is drawn over our animations. Since GNOME 48
     // this is a "global" method.
@@ -143,11 +147,15 @@ const _methods = {
       global.compositor.disable_unredirect();
     }
 
+    this._unredirectHeld = true;
     global.begin_work();
+    this._workHeld = true;
 
     // Reset progress value.
     this._progress = 0;
     this._testMode = testMode;
+    this._easing = settings.easing;
+    this._sample = settings.sample;
 
     // This is not necessarily symmetric, but I haven't figured out a way to
     // get the actual values...
@@ -168,6 +176,8 @@ const _methods = {
     this.set_uniform_float(this._uSize, 2, [actor.width, actor.height]);
 
     this.emit('begin-animation', settings, forOpening, testMode, actor);
+    this.queue_repaint();
+    this._timeline.start();
   },
 
   // This is called at each frame during the animation.
@@ -188,14 +198,20 @@ const _methods = {
       return;
     }
 
-    // Restore unredirecting behavior for fullscreen windows. Since GNOME 48 this is a
-    // "global" method.
-    if (Meta.disable_unredirect_for_display) {
-      Meta.enable_unredirect_for_display(global.display);
-    } else {
-      global.compositor.enable_unredirect();
+    this._sample = null;
+    this._easing = null;
+    if (this._workHeld) {
+      this._workHeld = false;
+      global.end_work();
     }
-    global.end_work();
+    if (this._unredirectHeld) {
+      this._unredirectHeld = false;
+      if (Meta.enable_unredirect_for_display)
+        Meta.enable_unredirect_for_display(global.display);
+      else
+        global.compositor.enable_unredirect();
+    }
+    this._timeline.set_actor?.(null);
 
     this.emit('end-animation');
   },

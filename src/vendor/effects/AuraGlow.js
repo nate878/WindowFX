@@ -63,7 +63,7 @@ export default class Effect {
         shader.set_uniform_float(shader._uEdgeSize,          1, [settings.get_double('aura-glow-edge-size')]);
         shader.set_uniform_float(shader._uEdgeHardness,      1, [settings.get_double('aura-glow-edge-hardness')]);
         shader.set_uniform_float(shader._uBlur,              1, [settings.get_double('aura-glow-blur')]);
-        shader.set_uniform_float(shader._uSeed,              2, [Math.random(), Math.random()]);
+        shader.set_uniform_float(shader._uSeed,              2, [settings.random(), settings.random()]);
         // clang-format on
       });
     });

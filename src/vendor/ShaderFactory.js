@@ -43,52 +43,28 @@ export default class ShaderFactory {
 
   // ---------------------------------------------------------------- API for extension.js
 
-  // This is called from extension.js whenever a window is opened or closed. It returns an
-  // instance of the shader class, trying to reuse previously created shaders. If a new
-  // shader instance is required, it calls creates a new one and calls the setupFunc
-  // thereafter.
   getShader() {
-    let shader;
+    const available = this._freeShaders.pop();
+    if (available)
+      return available;
 
-    // If there are currently no free shaders, we have to create a new one.
-    if (this._freeShaders.length == 0) {
-
-      // Since Shell.GLSLEffect caches the shader source per class (not per instance), we
-      // have to derive a new shader type for each effect. The type name contains the nick
-      // of the effect to make it unique.
-      const typeName = `WindowFXShader_${this._nick}`;
-
-      // Only try to register the new type once.
-      if (GObject.type_from_name(typeName) == null) {
-        const outerThis = this;
-        GObject.registerClass({GTypeName: typeName}, class ShaderImp extends Shader {
-          // This will actually load the GLSL source code from the resources.
-          _init() {
-            super._init(outerThis._nick);
-          }
-
-          // This can be called to mark this instance to be re-usable.
-          returnToFactory() {
-            outerThis._freeShaders.push(this);
-          }
-        });
-      }
-
-      // Now create a niew instance of the newly registered shader type.
-      // GObject.Object.new is only available with newer versions of GJS.
-      if (GObject.Object.new) {
-        shader = GObject.Object.new(GObject.type_from_name(typeName), {});
-      } else {
-        shader = GObject.Object.newv(GObject.type_from_name(typeName), []);
-      }
-
-      // Call the provided setup callback.
-      this._setupFunc(shader);
-
-    } else {
-      shader = this._freeShaders.pop();
+    // Cogl caches the pipeline by GType. The registered type captures only the ID.
+    const nick = this._nick;
+    const typeName = `WindowFXShader_${nick.replaceAll('-', '_')}`;
+    if (!GObject.type_from_name(typeName)) {
+      GObject.registerClass({GTypeName: typeName}, class ShaderImpl extends Shader {
+        _init() {
+          super._init(nick);
+        }
+      });
     }
-
+    const shader = GObject.Object.new(GObject.type_from_name(typeName), {});
+    this._setupFunc(shader);
     return shader;
+  }
+
+  release(shader) {
+    if (this._freeShaders.length < 2)
+      this._freeShaders.push(shader);
   }
 }
