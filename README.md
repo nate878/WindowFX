@@ -82,3 +82,5 @@ node --test tests/*.test.js
 ```
 
 The ZIP contains a deterministic file order, timestamps and permissions. The source, original credits and applicable licenses are in this repository. Install, update and uninstall require no root permissions.
+
+The release bundle includes the source history as `WindowFX-1.git.bundle`. Recreate the repository with `git clone WindowFX-1.git.bundle WindowFX`.

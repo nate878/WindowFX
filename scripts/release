@@ -24,9 +24,10 @@ if [[ -n "$evidence" ]]; then
 fi
 (
     cd "$stage"
-    zip -qr "$dest/$version-Zorin.zip" "$version"
+    zip -qr "$stage/$version-Zorin.zip" "$version"
 )
 (
+    mv -- "$stage/$version-Zorin.zip" "$dest/$version-Zorin.zip"
     cd "$dest"
     sha256sum "$archive" "$version.git.bundle" "$version-Zorin.zip" > SHA256SUMS
 )
