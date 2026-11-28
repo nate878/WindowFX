@@ -5,6 +5,7 @@ import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Inspector} from 'resource:///org/gnome/shell/ui/lookingGlass.js';
 
+import {planPreview} from './preview-sequence.js';
 import {EVENTS} from './catalog.js';
 import {sanitizeEvent} from './config.js';
 import {windowIdentity, windowScope} from './identity.js';
@@ -12,7 +13,8 @@ import {APP_ID, BUS_NAME, BUS_PATH, BUS_XML} from './protocol.js';
 
 const daemon = 'org.freedesktop.DBus';
 const daemonPath = '/org/freedesktop/DBus';
-const actions = ['open', 'close', 'minimize', 'restore', 'maximize', 'unmaximize', 'state'];
+const preferencesName = 'org.gnome.Shell.Extensions';
+const actions = ['open', 'close', 'minimize', 'restore', 'maximize', 'unmaximize', 'state', 'plan', 'clear', 'clear-overrides'];
 const json = value => new GLib.Variant('(s)', [JSON.stringify(value)]);
 
 function dbusCall(method, args, reply) {
@@ -29,10 +31,16 @@ function dbusCall(method, args, reply) {
 }
 
 export class PreviewService {
-    constructor(diagnostics, getActive, canRender) {
+    constructor(diagnostics, getActive, canRender, resolve) {
         this.diagnostics = diagnostics;
         this.getActive = getActive;
         this.canRender = canRender;
+        this.resolve = resolve;
+        this.sizeChange = global.window_manager.connect_after('size-change', (_manager, actor, which) => {
+            const geometry = this.session?.geometry;
+            if (geometry?.actor === actor && geometry.which === which)
+                geometry.observed = true;
+        });
         this.session = null;
         this.picker = null;
         this.alive = true;
@@ -75,6 +83,9 @@ export class PreviewService {
             session.sequence = seq;
         if (session.sequence !== seq)
             return undefined;
+        if (session.expected !== event)
+            return undefined;
+        session.expected = null;
         if (session.silent === event) {
             session.silent = null;
             return {selection: 'none', effects: {}};
@@ -98,7 +109,7 @@ export class PreviewService {
         try {
             if (!actions.includes(action))
                 throw new Error('Unknown Studio action.');
-            if (!this.canRender())
+            if (!['clear', 'clear-overrides'].includes(action) && !this.canRender())
                 throw new Error(this.diagnostics.status.reason || 'WindowFX animations are disabled.');
             const sender = invocation.get_sender();
             let session = this.session;
@@ -109,11 +120,35 @@ export class PreviewService {
                 ]);
                 if (!this.alive || owner !== sender)
                     throw new Error('Only the registered WindowFX Studio client can control its window.');
-                session = {sender, pid, sequence: null, overrides: {}, silent: null};
+                session = {sender, pid, sequence: null};
+            }
+            if (action === 'clear-overrides') {
+                session.expected = null;
+                session.overrides = {};
+                session.silent = null;
+                session.geometry = null;
+                invocation.return_value(json({cleared: true}));
+                return;
+            }
+            if (action === 'clear') {
+                this.clearSession();
+                invocation.return_value(json({cleared: true}));
+                return;
+            }
+            if (action === 'plan') {
+                const profile = this.parse(text);
+                const request = JSON.parse(text);
+                const overrides = planPreview(request.event, request.configuredPair === true,
+                    event => this.resolve(event, profile.overrides[event]));
+                invocation.return_value(json(overrides));
+                return;
             }
             const window = this.find(session);
-            if (action !== 'state')
-                Object.assign(session, this.parse(text));
+            const actor = window?.get_compositor_private();
+            if (action !== 'state') {
+                Object.assign(session, this.parse(text), {expected: action, geometry: null});
+                session.closing = action === 'close' ? actor : null;
+            }
             if (!window && action !== 'open' && action !== 'state')
                 throw new Error('Open the Studio test window first.');
             this.session = session;
@@ -136,16 +171,22 @@ export class PreviewService {
                 window.activate(eventTime());
                 break;
             case 'maximize':
+                if (window.get_maximized() !== Meta.MaximizeFlags.BOTH)
+                    session.geometry = {actor, which: Meta.SizeChange.MAXIMIZE, observed: false};
                 window.maximize(Meta.MaximizeFlags.BOTH);
                 break;
             case 'unmaximize':
+                if (window.get_maximized())
+                    session.geometry = {actor, which: Meta.SizeChange.UNMAXIMIZE, observed: false};
                 window.unmaximize(Meta.MaximizeFlags.BOTH);
                 break;
             }
-            const actor = window?.get_compositor_private();
+            const animating = this.isAnimating(actor ?? session.closing);
+            if (!window && !animating)
+                session.closing = null;
             invocation.return_value(json({
                 visible: Boolean(actor?.visible && actor.get_texture()),
-                animating: Boolean(actor && this.getActive(actor)),
+                animating, pendingGeometry: Boolean(session.geometry && !session.geometry.observed),
                 mapped: Boolean(window), minimized: window?.minimized ?? false,
                 maximized: window?.get_maximized() === Meta.MaximizeFlags.BOTH,
                 sequence: window?.get_stable_sequence() ?? null,
@@ -155,12 +196,19 @@ export class PreviewService {
         }
     }
 
-    PickWindowAsync(_parameters, invocation) {
-        if (this.picker || Main.sessionMode.isLocked) {
-            invocation.return_dbus_error(BUS_NAME + '.PickerBusy', 'The window picker is unavailable.');
-            return;
-        }
+    isAnimating(actor) {
+        return Boolean(actor && (this.getActive(actor) || Main.wm._mapping?.has(actor) ||
+            Main.wm._minimizing?.has(actor) || Main.wm._unminimizing?.has(actor) ||
+            Main.wm._destroying?.has(actor) || actor.__animationInfo));
+    }
+
+    async PickWindowAsync(_parameters, invocation) {
         try {
+            const owner = await dbusCall('GetNameOwner', [preferencesName], '(s)').catch(() => null);
+            if (owner !== invocation.get_sender())
+                throw new Error('Open WindowFX Preferences to use the window picker.');
+            if (!this.alive || this.picker || Main.sessionMode.isLocked)
+                throw new Error('The window picker is unavailable.');
             const glass = Main.createLookingGlass();
             const inspector = new Inspector(glass);
             this.picker = inspector;
@@ -211,6 +259,7 @@ export class PreviewService {
         this.alive = false;
         this.picker?._close();
         this.clearSession();
+        global.window_manager.disconnect(this.sizeChange);
         Gio.DBus.session.signal_unsubscribe(this.ownerChanged);
         Gio.bus_unown_name(this.name);
         this.object.unexport();

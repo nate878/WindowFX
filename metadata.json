@@ -1,11 +1,13 @@
 {
   "uuid": "windowfx@windowfx.dev",
   "name": "WindowFX",
-  "description": "Independent effects for opening, closing, minimizing, restoring and resizing windows.",
+  "description": "Customize window animations with shared or per-event effects and live previews. Diagnostics can be copied to the clipboard on request.",
   "gettext-domain": "windowfx",
-  "settings-schema": "dev.windowfx",
+  "settings-schema": "org.gnome.shell.extensions.windowfx",
   "shell-version": [
     "46"
   ],
-  "version": 1
+  "version": 2,
+  "version-name": "1.1.0",
+  "url": "https://github.com/nate878/WindowFX"
 }

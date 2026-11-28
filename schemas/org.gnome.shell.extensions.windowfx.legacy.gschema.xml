@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Relocatable reader for the original WindowFX configuration. -->
+<schemalist>
+  <schema id="org.gnome.shell.extensions.windowfx.legacy">
+    <key name="configuration" type="s">
+      <default>'{}'</default>
+      <summary>Legacy WindowFX configuration</summary>
+    </key>
+    <key name="diagnostics" type="s">
+      <default>'{}'</default>
+      <summary>Legacy WindowFX installation marker</summary>
+    </key>
+  </schema>
+</schemalist>

@@ -1,4 +1,6 @@
-# Test results
+# Historical WindowFX v1.0 test results
+
+See [v1.1 validation](Validation-1.1.md) for results from the NVIDIA desktop.
 
 ## Environment
 

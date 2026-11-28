@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {compatible, EFFECTS} from './catalog.js';
-import {materialize, mergeTuning} from './config.js';
+import {compatible, EFFECTS, isGeometry} from './catalog.js';
+import {eventPool, eventProfile, materialize} from './config.js';
 
 export class ProfileResolver {
     constructor(random = Math.random) {
@@ -11,16 +11,17 @@ export class ProfileResolver {
     resolve(config, event, identity = [], scope = 'normal', preview) {
         if (!config.enabled && !preview)
             return {id: 'default'};
-        const rule = preview ? null : identity.map(id => Object.hasOwn(config.rules, id) && config.rules[id]).find(Boolean);
+        const ruleId = preview ? null : identity.find(id => Object.hasOwn(config.rules, id));
+        const rule = ruleId ? config.rules[ruleId] : null;
         if (rule?.excluded || rule?.[scope]?.excluded)
             return {id: 'default'};
-        const base = config.events[event];
+        const base = eventProfile(config, event);
         const override = rule?.[scope]?.events[event];
         let id = preview?.selection ?? override?.selection ?? base.selection;
         let vary = false;
         if (id === 'random') {
-            const pool = config.pools[event];
-            const history = preview ? 'preview:' + event : event;
+            const pool = eventPool(config, event);
+            const history = (preview ? 'preview:' : '') + (config.mode === 'unified' ? 'shared' : event);
             const candidates = Object.entries(pool.weights).filter(([effect]) =>
                 compatible(effect, event) && (!pool.favoritesOnly || config.favorites.includes(effect)));
             const previous = this.previous.get(history);
@@ -31,12 +32,14 @@ export class ProfileResolver {
             id = eligible.find(([, weight]) => (roll -= weight) < 0)?.[0] ?? eligible.at(-1)?.[0] ?? 'default';
             if (id !== 'default')
                 this.previous.set(history, id);
-            vary = pool.varyParams;
+            vary = id !== 'default' && pool.varyParams;
+            if (id === 'default' && config.mode === 'unified' && isGeometry(event))
+                id = config.unified.geometryFallback;
         }
         if (!compatible(id, event))
             return {id: id === 'none' ? 'none' : 'default'};
-        const tuning = mergeTuning(base.effects[id], override?.effects[id], preview?.effects[id]);
-        const choice = materialize(id, tuning, preview?.duration ?? override?.duration ?? base.duration);
+        const choice = materialize(id, base.effects[id], preview?.duration ?? override?.duration ?? base.duration,
+            override?.effects[id], preview?.effects[id]);
         if (vary) {
             for (const [key, value] of Object.entries(choice.params)) {
                 const spec = EFFECTS[id].params[key];

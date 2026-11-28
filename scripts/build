@@ -2,13 +2,40 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
-source_dir=$PWD
-dest=${1:-"$PWD/dist/windowfx@windowfx.dev.zip"}
+store=false
+archive=windowfx@windowfx.dev.zip
+if [[ "${1:-}" == --store ]]; then
+    store=true
+    archive=windowfx@windowfx.dev-gnome.zip
+    shift
+fi
+dest=${1:-"$PWD/dist/$archive"}
 mkdir -p -- "$(dirname -- "$dest")"
 dest=$(realpath -m -- "$dest")
 tmp=$(mktemp -d)
-trap 'rm -rf -- "$tmp"' EXIT
-cp -R metadata.json extension.js prefs.js studio.js bench-client.js src schemas resources LICENSE LICENSES REUSE.toml "$tmp/"
+output=$(mktemp -- "$(dirname -- "$dest")/.windowfx-zip.XXXXXXXX")
+trap 'rm -rf -- "$tmp"; rm -f -- "$output"' EXIT
+cp -R metadata.json extension.js prefs.js studio.js src schemas resources LICENSE LICENSES REUSE.toml "$tmp/"
+cp docs/Upstream.md "$tmp/resources/credits/Upstream.md"
+if "$store"; then
+    rm -- "$tmp/REUSE.toml"
+    python3 - "$tmp/metadata.json" "$tmp/src/protocol.js" <<'PY'
+import json
+from pathlib import Path
+import re
+import sys
+
+metadata, protocol = map(Path, sys.argv[1:])
+data = json.loads(metadata.read_text())
+data.pop('version', None)
+metadata.write_text(json.dumps(data, indent=2) + '\n')
+source, count = re.subn(r'^  <method name="Metrics">.*?^  </method>\n', '',
+                        protocol.read_text(), flags=re.M | re.S)
+if count != 1:
+    sys.exit('The GNOME submission must omit the benchmark method.')
+protocol.write_text(source)
+PY
+fi
 rm -f -- "$tmp/schemas/gschemas.compiled" "$tmp/resources/windowfx.gresource"
 glib-compile-schemas --strict "$tmp/schemas"
 python3 - "$tmp/resources" <<'PY'
@@ -24,11 +51,34 @@ for folder in ('shaders', 'img', 'previews'):
             ET.SubElement(resource, 'file').text = path.relative_to(directory).as_posix()
 ET.ElementTree(tree).write(directory / 'windowfx.xml', encoding='utf-8', xml_declaration=True)
 PY
-glib-compile-resources --sourcedir="$tmp/resources" --target="$tmp/resources/windowfx.gresource" "$tmp/resources/windowfx.xml"
+if [[ -n "${WINDOWFX_RESOURCE_ARCHIVE:-}" ]]; then
+    # A release may reuse the v1.0 archive when all resource source bytes match.
+    python3 - "$tmp/resources" "$WINDOWFX_RESOURCE_ARCHIVE" <<'PYRESOURCE'
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+root, archive = map(Path, sys.argv[1:])
+prefix = '/dev/windowfx/'
+files = [item.text for item in ET.parse(root / 'windowfx.xml').iter('file')]
+paths = subprocess.check_output(['gresource', 'list', archive], text=True).splitlines()
+if set(paths) != {prefix + name for name in files}:
+    sys.exit('The supplied GResource does not cover exactly the WindowFX resource files.')
+for name in files:
+    data = subprocess.check_output(['gresource', 'extract', archive, prefix + name])
+    if (root / name).read_bytes() != data:
+        sys.exit(f'The supplied GResource differs from source at {name}.')
+shutil.copyfile(archive, root / 'windowfx.gresource')
+PYRESOURCE
+else
+    glib-compile-resources --sourcedir="$tmp/resources" --target="$tmp/resources/windowfx.gresource" "$tmp/resources/windowfx.xml"
+fi
 rm -- "$tmp/resources/windowfx.xml"
 # The GLSL and previews are in the resource archive. Keep the separate credit notices.
 rm -r -- "$tmp/resources/shaders" "$tmp/resources/img" "$tmp/resources/previews"
-python3 - "$tmp" "$dest" <<'PY'
+python3 - "$tmp" "$output" <<'PY'
 from pathlib import Path
 import sys
 import zipfile
@@ -40,4 +90,6 @@ with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
             entry.external_attr = 0o100644 << 16
             archive.writestr(entry, path.read_bytes(), zipfile.ZIP_DEFLATED, compresslevel=9)
 PY
+chmod 0644 "$output"
+mv -f -- "$output" "$dest"
 printf '%s\n' "$dest"

@@ -1,14 +1,24 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
+umask 077
 uuid=windowfx@windowfx.dev
 target="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$uuid"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/windowfx"
+if [[ -L "$target" || ( -e "$target" && ! -d "$target" ) ]]; then
+    printf 'The WindowFX installation path is not an ordinary directory.\n' >&2
+    exit 1
+fi
+mkdir -p -- "$state"
+exec 9>"$state/install.lock"
+flock -x 9
 if gnome-extensions info "$uuid" >/dev/null 2>&1; then
     gnome-extensions disable "$uuid"
+elif [[ -d "$target" ]] && ! gnome-extensions list --enabled >/dev/null 2>&1; then
+    printf 'Could not reach GNOME Shell. Run the uninstaller from your GNOME session.\n' >&2
+    exit 1
 fi
 if [[ -d "$target" ]]; then
-    state="${XDG_STATE_HOME:-$HOME/.local/state}/windowfx"
-    mkdir -p -- "$state"
     archive="$state/removed-$(date -u +%Y%m%dT%H%M%S)-$$"
     mv -- "$target" "$archive"
     printf 'Removed WindowFX from the extension directory. Backup at %s\n' "$archive"

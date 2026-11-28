@@ -31,6 +31,8 @@ export class Compositor {
             (state, reason) => diagnostics.count(state.event, state.effect, reason));
         this.resolver = new ProfileResolver();
         this.disconnect = [];
+        this.pendingCompletions = new Map();
+        this.lampMeshes = new Map();
         this.enabled = false;
         this.wm = Main.wm;
         this.shellwm = global.window_manager;
@@ -109,11 +111,12 @@ export class Compositor {
             return {id: 'default'};
         if (!preview && performance.batterySaver && this.power.onBattery)
             return {id: 'default'};
-        const monitor = Main.layoutManager.monitors[window.get_monitor()];
-        if (!preview && performance.bypassFullscreen && (window.fullscreen || monitor?.inFullscreen))
+        if (!preview && performance.bypassFullscreen &&
+            (window.fullscreen || Main.layoutManager.monitors[window.get_monitor()]?.inFullscreen))
             return {id: 'default'};
-        const choice = this.resolver.resolve(config, event, windowIdentity(window), scope, preview);
         const limit = performance.quality === 'low' ? Math.min(3, performance.concurrency) : performance.concurrency;
+        const identity = !preview && this.store.hasRules ? windowIdentity(window) : undefined;
+        const choice = this.resolver.resolve(config, event, identity, scope, preview);
         if (choice.duration && this.lifecycle.active.size >= limit && !this.lifecycle.active.has(actor))
             return {id: 'default'};
         return choice;
@@ -148,7 +151,7 @@ export class Compositor {
 
         const sample = this.diagnostics.sampler();
         const start = choice.id === 'magic-lamp'
-            ? prepareLamp(actor, choice, revealing, this.store.current.performance.quality, sample)
+            ? prepareLamp(actor, choice, revealing, this.store.current.performance.quality, sample, this.lampMeshes)
             : this.shaders.prepare(actor, choice, revealing, sample);
         const shellwm = this.shellwm;
         const complete = shellwm[method];
@@ -159,6 +162,7 @@ export class Compositor {
                 return complete.call(this, target);
             restore();
             GLib.Source.remove(idle);
+            controller.pendingCompletions.delete(idle);
             // The stock handler has already performed its normal map or destroy bookkeeping.
             const state = controller.newState(actor, event, choice.id,
                 () => complete.call(shellwm, actor), choice.duration + 650);
@@ -176,9 +180,11 @@ export class Compositor {
         // a patched handler unexpectedly defers it.
         idle = GLib.idle_add(GLib.PRIORITY_HIGH_IDLE, () => {
             restore();
+            this.pendingCompletions.delete(idle);
             this.diagnostics.error(new Error('Shell completion was deferred'), event);
             return GLib.SOURCE_REMOVE;
         });
+        this.pendingCompletions.set(idle, restore);
         return false;
     }
 
@@ -240,6 +246,11 @@ export class Compositor {
 
     destroy() {
         this.enabled = false;
+        for (const [id, restore] of this.pendingCompletions) {
+            GLib.Source.remove(id);
+            restore();
+        }
+        this.pendingCompletions.clear();
         for (const disconnect of this.disconnect.splice(0).reverse()) {
             try {
                 disconnect();
@@ -248,5 +259,6 @@ export class Compositor {
             }
         }
         this.lifecycle.clear('disabled');
+        this.lampMeshes.clear();
     }
 }

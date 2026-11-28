@@ -33,7 +33,7 @@ export const EFFECTS = Object.freeze({
             color: {type: 's', label: 'Glow color', default: '#8dbaff'}}),
 });
 
-export const MODES = Object.freeze({default: 'System Default', none: 'No Animation', random: 'Random Pool'});
+export const MODES = Object.freeze({default: 'System Default', none: 'No Animation', random: 'Random'});
 export const EASINGS = Object.freeze({natural: 'Effect Default', linear: 'Linear', ease: 'Ease In and Out', out: 'Ease Out'});
 export const DEFAULT_SELECTIONS = Object.freeze({
     open: 'glide', close: 'glide', minimize: 'magic-lamp', restore: 'magic-lamp',
@@ -44,13 +44,6 @@ export const compatible = (id, event) => Object.hasOwn(EFFECTS, id) && EFFECTS[i
 export const effectsFor = event => Object.keys(EFFECTS).filter(id => compatible(id, event))
     .sort((a, b) => EFFECTS[a].name.localeCompare(EFFECTS[b].name));
 export const supportedChoices = event => [...Object.keys(MODES), ...effectsFor(event)];
-
-export function incompatibility(id, event) {
-    if (compatible(id, event))
-        return '';
-    if (EFFECTS[id].module)
-        return 'This shader uses window visibility as its progress. Geometry changes keep the window visible.';
-    if (id === 'magic-lamp')
-        return 'Magic Lamp needs a taskbar destination and runs when minimizing or restoring.';
-    return 'This transition interpolates old and new window bounds during maximization.';
-}
+export const sharedEffects = Object.keys(EFFECTS).sort((a, b) => EFFECTS[a].name.localeCompare(EFFECTS[b].name));
+export const isGeometry = event => geometryEvents.includes(event);
+export const geometryFallbacks = ['default', 'none', ...effectsFor('maximize')];

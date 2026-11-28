@@ -83,9 +83,12 @@ class Studio:
                                'Run the diagnostic command with --stop-studio if needed.')
         self.call('state')
 
-    def call(self, event, options=None, **fields):
-        request = json.dumps({'action': event, 'options': options or {}, **fields})
-        output = command(*self.argv, request, timeout=12)
+    def call(self, action, options=None, **fields):
+        request = json.dumps({'action': action, 'options': options or {}, **fields})
+        try:
+            output = command(*self.argv, request, timeout=18)
+        except subprocess.CalledProcessError as error:
+            raise RuntimeError(error.stderr.strip() or f'Studio {action} exited with status {error.returncode}.') from error
         return json.loads(output) if output.startswith('{') else {}
 
     def stop(self):
@@ -93,7 +96,7 @@ class Studio:
             return
         try:
             self.call('quit')
-        except (subprocess.SubprocessError, ValueError):
+        except (subprocess.SubprocessError, RuntimeError, ValueError):
             pass
         try:
             self.process.wait(5)
@@ -143,8 +146,18 @@ class Sampler:
     def report(self):
         cpus = [item['shellCpuPercent'] for item in self.samples if item['shellCpuPercent'] is not None]
         rss = [item['rssMiB'] for item in self.samples]
+        gpu = []
+        for sample in self.samples:
+            for value in sample.get('gpuPercentAndMemoryMiB') or ():
+                try:
+                    utilization, memory = map(float, value.split(','))
+                except ValueError:
+                    continue
+                gpu.append((utilization, memory))
         return {'averageShellCpuPercent': statistics.mean(cpus) if cpus else None, 'firstRssMiB': rss[0] if rss else None,
                 'lastRssMiB': rss[-1] if rss else None, 'peakRssMiB': max(rss) if rss else None,
+                'averageGpuPercent': statistics.mean(item[0] for item in gpu) if gpu else None,
+                'peakSystemGpuMemoryMiB': max(item[1] for item in gpu) if gpu else None,
                 'samples': self.samples}
 
 
@@ -162,11 +175,22 @@ def environment():
     return {'distribution': os_release, 'kernel': optional('uname', '-sr'),
             'shell': optional('gnome-shell', '--version'), 'gjs': optional('gjs', '--version'),
             'packages': packages, 'protocol': os.getenv('XDG_SESSION_TYPE'), 'desktop': os.getenv('XDG_CURRENT_DESKTOP'),
+            'displayConfig': optional('gdbus', 'call', '--session', '--dest', 'org.gnome.Mutter.DisplayConfig',
+                                      '--object-path', '/org/gnome/Mutter/DisplayConfig', '--method',
+                                      'org.gnome.Mutter.DisplayConfig.GetCurrentState'),
             'desktopAnimations': optional('gsettings', 'get', 'org.gnome.desktop.interface', 'enable-animations'),
             'nvidia': optional('nvidia-smi', '--query-gpu=name,driver_version,memory.total,display_active',
                                '--format=csv,noheader'), 'secureBoot': optional('mokutil', '--sb-state'),
             'enabledExtensions': optional('gnome-extensions', 'list', '--enabled'),
             'extensionInfo': optional('gnome-extensions', 'info', UUID)}
+
+
+def benchmark_client(root):
+    script = Path(__file__).resolve()
+    for path in [script.with_name('bench-client.js'), script.parent.parent / 'bench-client.js', root / 'bench-client.js']:
+        if path.is_file():
+            return path
+    raise RuntimeError('Use the diagnostic utility from the complete WindowFX release bundle.')
 
 
 def suite(root, args, report):
@@ -189,8 +213,6 @@ def suite(root, args, report):
     def transition(event, effect, width=660, height=420):
         before = counters(status())
         studio.call(event, {'overrides': set_for(effect, event), 'width': width, 'height': height})
-        if effect == 'default':
-            time.sleep(.3)
         wanted = f'{event}/{effect}/' + ('bypassed' if effect == 'none' else 'started')
 
         def ready():
@@ -239,9 +261,63 @@ def suite(root, args, report):
                 raise RuntimeError('The system-default event still used a WindowFX renderer.')
             estimate['controls'] = ['No Animation bypassed the native transition',
                                     'System Default reached the stock path']
+            if args.preview:
+                before = status()
+                start_time = time.monotonic()
+                preview = studio.call('preview', {'overrides': set_for('portal', 'close', 300)}, event='close')
+                elapsed = time.monotonic() - start_time
+                after = status()
+                for event in ('open', 'close'):
+                    require_counts(before, after, event, 'portal')
+                if (len(preview.get('holdsMs', [])) != 1 or preview['holdsMs'][0] < 750 or
+                        studio.call('state')['mapped'] or after['active']):
+                    raise RuntimeError(f'Paired preview did not finish both transitions and the 750 ms hold: {preview}')
+                estimate['previewOpenCloseSeconds'] = elapsed
+                estimate['previewOpenClose'] = preview
+
+                before = status()
+                studio.call('preview', {'overrides': set_for('magic-lamp', 'minimize', 200)}, event='minimize')
+                after = status()
+                for event in ('minimize', 'restore'):
+                    require_counts(before, after, event, 'magic-lamp')
+                window = studio.call('state')
+                if not window['visible'] or window['minimized'] or after['active']:
+                    raise RuntimeError('Paired preview left the test window unavailable.')
+                studio.call('stop')
+                if studio.call('state')['mapped']:
+                    raise RuntimeError('Stop left a preview window mapped.')
+                estimate['previewMinimizeRestore'] = 'finished and stopped'
+
+                before = status()
+                studio.call('preview', {'overrides': set_for('spring', 'unmaximize', 180)}, event='unmaximize')
+                after = status()
+                for event in ('maximize', 'unmaximize'):
+                    require_counts(before, after, event, 'spring')
+                window = studio.call('state')
+                if not window['visible'] or window['maximized'] or after['active']:
+                    raise RuntimeError('Paired resizing preview did not leave the window unmaximized.')
+                estimate['previewMaximizeUnmaximize'] = 'finished and visible'
+
+                options = {'overrides': {**set_for('glide', 'open', 1800), **set_for('portal', 'close', 200)}}
+                request = json.dumps({'action': 'preview', 'event': 'open', 'options': options})
+                before = counters(status())
+                preview = subprocess.Popen([*studio.argv, request], env=LOG_ENV, stdout=subprocess.PIPE,
+                                           stderr=subprocess.PIPE, text=True)
+                try:
+                    wait_until(lambda: counters(status())['open/glide/started'] > before['open/glide/started'],
+                               'the long preview to begin')
+                    studio.call('stop')
+                    preview.communicate(timeout=6)
+                finally:
+                    if preview.poll() is None:
+                        preview.terminate()
+                        preview.communicate(timeout=6)
+                if preview.returncode or studio.call('state')['mapped'] or status()['active']:
+                    raise RuntimeError('Stopping an in-flight preview left a window or transition active.')
+                estimate['previewCancellation'] = 'in-flight preview stopped and drained'
             if args.interrupt:
                 studio.call('close', {'overrides': set_for('none', 'close')})
-                studio.call('open', {'overrides': set_for('glide', 'open', 1800)})
+                studio.call('open', {'raw': True, 'overrides': set_for('glide', 'open', 1800)})
                 before = status()
                 studio.call('close', {'raw': True, 'overrides': set_for('glide', 'close')})
                 after = wait_until(lambda: (result if (result := status())['active'] == 0 else None), 'close cleanup')
@@ -290,7 +366,7 @@ def suite(root, args, report):
         estimate['enableDisable'] += 1
     if args.concurrent:
         before = status()
-        command('gjs', '-m', str(root / 'bench-client.js'), '8', '4', '400', timeout=25)
+        command('gjs', '-m', str(benchmark_client(root)), '8', '4', '400', timeout=25)
         after = wait_until(lambda: (result if (result := status())['active'] == 0 else None), 'concurrent cleanup')
         estimate['concurrentOrdinaryWindows'] = dict(counters(after) - counters(before))
 
@@ -307,13 +383,27 @@ def compare(root, args, report):
                   '/org/freedesktop/DBus', '--method', 'org.freedesktop.DBus.GetConnectionUnixProcessID',
                   'org.gnome.Shell')
     pid = int(raw.removeprefix('(uint32 ').split(',')[0])
+    if args.idle:
+        with Sampler(pid) as idle:
+            time.sleep(args.idle)
+        report['idle'] = idle.report()
+    before = None
     if args.benchmark == 'windowfx':
-        status('Metrics', 'start')
+        before = status('Metrics', 'start')
     try:
         with Sampler(pid) as sampler:
-            command('gjs', '-m', str(root / 'bench-client.js'), str(args.rounds), '1', '550', timeout=5 + 2 * args.rounds)
+            output = command('gjs', '-m', str(benchmark_client(root)), str(args.rounds), '1', '550',
+                             timeout=5 + 2 * args.rounds)
+        after = status('Metrics', 'stop') if before else None
+        transitions = dict(counters(after) - counters(before)) if after else None
+        frames = json.loads(output)['firstFramesMs']
         report['benchmark'] = {'mode': args.benchmark, 'rounds': args.rounds, 'workload': sampler.report(),
-                               'compositor': status('Metrics', 'stop')['frames'] if args.benchmark == 'windowfx' else None}
+                               'compositor': after['frames'] if after else None,
+                               'transitions': transitions, 'firstClientFrameMs': frames}
+        if len(frames) != args.rounds:
+            raise RuntimeError('The benchmark missed one or more client frames.')
+        if transitions and any(key.endswith(('/watchdog', '/renderer-error')) for key in transitions):
+            raise RuntimeError('A transition required compositor recovery. Repeat the benchmark with the desktop visible.')
     finally:
         if args.benchmark == 'windowfx':
             optional('gdbus', 'call', '--session', '--dest', BUS, '--object-path', '/dev/windowfx/Shell',
@@ -325,6 +415,7 @@ def main():
     parser.add_argument('--stress', type=int, choices=range(0, 1001), metavar='ROUNDS', default=0,
                         help='Run ROUNDS real transitions per primary event.')
     parser.add_argument('--matrix', action='store_true', help='Exercise all effect/event combinations.')
+    parser.add_argument('--preview', action='store_true', help='Verify paired Studio previews, dwell and Stop.')
     parser.add_argument('--interrupt', action='store_true', help='Test rapid minimize/restore and close during open.')
     parser.add_argument('--cycles', type=int, choices=range(0, 101), metavar='N', default=0,
                         help='Run N explicit enable/disable cycles, including during animation with --interrupt.')
@@ -332,6 +423,8 @@ def main():
     parser.add_argument('--benchmark', choices=['native', 'upstream', 'windowfx'],
                         help='Run an identical GTK workload in the explicitly selected installed configuration.')
     parser.add_argument('--rounds', type=int, choices=range(1, 501), metavar='N', default=30, help='Number of benchmark rounds.')
+    parser.add_argument('--idle', type=int, choices=range(0, 61), metavar='SECONDS', default=0,
+                        help='Sample the idle desktop before a benchmark.')
     parser.add_argument('--stop-studio', action='store_true', help='Close the running Studio process.')
     parser.add_argument('--output', type=Path, help='Write the JSON report to this file.')
     args = parser.parse_args()
@@ -349,7 +442,7 @@ def main():
             if optional('gdbus', 'call', '--session', '--dest', 'org.freedesktop.DBus', '--object-path',
                         '/org/freedesktop/DBus', '--method', 'org.freedesktop.DBus.GetNameOwner', STUDIO_APP):
                 Studio(root).call('quit')
-        if args.stress or args.matrix or args.interrupt or args.cycles or args.concurrent:
+        if args.stress or args.matrix or args.preview or args.interrupt or args.cycles or args.concurrent:
             suite(root, args, report)
         if args.benchmark:
             compare(root, args, report)

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
-  <schema id="dev.windowfx" path="/dev/windowfx/">
+  <schema id="org.gnome.shell.extensions.windowfx" path="/org/gnome/shell/extensions/windowfx/">
     <key name="configuration" type="s">
       <default>'{}'</default>
       <summary>Versioned WindowFX configuration</summary>

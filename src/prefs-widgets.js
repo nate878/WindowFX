@@ -15,6 +15,20 @@ export function page(window, title, icon) {
     return widget;
 }
 
+export function dialog(parent, title) {
+    const window = new Adw.PreferencesWindow({
+        title, modal: true, transient_for: parent, destroy_with_parent: true,
+        default_width: 520, default_height: 560, search_enabled: false,
+    });
+    return [window, page(window, title, 'preferences-system-symbolic')];
+}
+
+export function expander(container, title, subtitle = '') {
+    const widget = new Adw.ExpanderRow({title, subtitle, use_markup: false});
+    container.add(widget);
+    return {widget, add: child => widget.add_row(child)};
+}
+
 export function row(parent, title, subtitle = '') {
     const widget = new Adw.ActionRow({title, subtitle, use_markup: false});
     parent.add(widget);
@@ -26,6 +40,8 @@ export function button(title, activate, icon, css = 'flat') {
         valign: Gtk.Align.CENTER, tooltip_text: title,
         css_classes: [css], ...(icon ? {icon_name: icon} : {label: title}),
     });
+    if (icon)
+        widget.update_property([Gtk.AccessibleProperty.LABEL], [title]);
     widget.connect('clicked', activate);
     return widget;
 }
@@ -68,14 +84,16 @@ export function numeric(parent, title, value, min, max, step, change, subtitle =
             valign: Gtk.Align.CENTER, width_request: 100, hexpand: true, draw_value: false});
         if (resetValue !== undefined && resetValue >= min && resetValue <= max)
             scale.add_mark(resetValue, Gtk.PositionType.BOTTOM, null);
+        scale.update_property([Gtk.AccessibleProperty.LABEL], [title]);
         widget.add_suffix(scale);
     }
     const spin = new Gtk.SpinButton({adjustment, digits, numeric: true, valign: Gtk.Align.CENTER});
+    spin.update_property([Gtk.AccessibleProperty.LABEL], [title]);
     spin.set_width_chars(digits ? 6 : Math.max(4, String(max).length));
     widget.add_suffix(spin);
     widget.activatable_widget = spin;
     adjustment.connect('value-changed', () => change(adjustment.value));
-    return {widget, reset: next => { adjustment.value = next; }};
+    return {widget, value: () => adjustment.value, reset: next => { adjustment.value = next; }};
 }
 
 export function parameter(parent, definition, value, change) {
@@ -92,6 +110,7 @@ export function parameter(parent, definition, value, change) {
         if (!rgba.parse(value))
             rgba.parse(defaultValue);
         const chooser = new Gtk.ColorButton({rgba, use_alpha: true, valign: Gtk.Align.CENTER});
+        chooser.update_property([Gtk.AccessibleProperty.LABEL], [title]);
         chooser.connect('color-set', () => change(chooser.get_rgba().to_string()));
         widget.add_suffix(chooser);
         widget.activatable_widget = chooser;

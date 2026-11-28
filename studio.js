@@ -7,14 +7,16 @@ import Gdk from 'gi://Gdk?version=4.0';
 import Gtk from 'gi://Gtk?version=4.0';
 import System from 'system';
 
-import {EVENTS} from './src/catalog.js';
+import {PreviewCancelled, PreviewQueue, runPreview, transitionSettled} from './src/preview-sequence.js';
+import {EFFECTS, EVENTS, MODES} from './src/catalog.js';
 import {service} from './src/bus-client.js';
 import {APP_ID} from './src/protocol.js';
 
 const app = new Adw.Application({application_id: APP_ID, flags: Gio.ApplicationFlags.HANDLES_COMMAND_LINE});
 let target = null;
 let idleExit = 0;
-let queue = Promise.resolve();
+const queue = new PreviewQueue();
+let lastPreview = null;
 const wait = delay => new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
     resolve();
     return GLib.SOURCE_REMOVE;
@@ -38,7 +40,7 @@ function createWindow(options) {
         return;
     const dimension = (value, fallback) => Number.isFinite(value) ? Math.round(Math.min(1250, Math.max(280, value))) : fallback;
     const window = new Adw.ApplicationWindow({
-        application: app, title: 'WindowFX Studio · Test Window',
+        application: app, title: 'WindowFX Preview',
         default_width: dimension(options.width, 720),
         default_height: dimension(options.height, 460),
     });
@@ -50,21 +52,25 @@ function createWindow(options) {
         return false;
     });
     const content = new Adw.ToolbarView();
-    content.add_top_bar(new Adw.HeaderBar());
-    const page = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 18,
-        margin_top: 24, margin_bottom: 24, margin_start: 26, margin_end: 26});
-    page.append(new Gtk.Label({label: 'WindowFX Studio', xalign: 0, css_classes: ['title-1']}));
-    page.append(new Gtk.Label({label: 'A live GTK window with a textured surface, sharp edges, and translucent layers.',
-        xalign: 0, wrap: true, css_classes: ['dim-label']}));
-    const gradient = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, valign: Gtk.Align.FILL,
-        vexpand: true, spacing: 12, css_classes: ['windowfx-gradient']});
-    gradient.append(new Gtk.Label({label: 'WINDOW MOTION', valign: Gtk.Align.END, vexpand: true,
-        css_classes: ['title-2', 'windowfx-tile-text']}));
-    gradient.append(new Gtk.Label({label: 'Texture · Shape · Transparency', valign: Gtk.Align.START, vexpand: true,
-        css_classes: ['windowfx-tile-text']}));
+    const header = new Adw.HeaderBar();
+    const replay = new Gtk.Button({icon_name: 'media-playlist-repeat-symbolic', tooltip_text: 'Replay'});
+    replay.connect('clicked', () => {
+        if (lastPreview)
+            submit(lastPreview).catch(report);
+    });
+    replay.visible = lastPreview !== null;
+    const stop = new Gtk.Button({icon_name: 'media-playback-stop-symbolic', tooltip_text: 'Stop preview'});
+    stop.connect('clicked', () => submit({action: 'stop'}).catch(report));
+    header.pack_start(replay);
+    header.pack_start(stop);
+    content.add_top_bar(header);
+    const page = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL,
+        margin_top: 20, margin_bottom: 20, margin_start: 20, margin_end: 20});
+    const gradient = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, vexpand: true,
+        css_classes: ['windowfx-gradient']});
+    gradient.append(new Gtk.Label({label: options.effectName ?? 'WindowFX', vexpand: true,
+        wrap: true, css_classes: ['title-1', 'windowfx-tile-text']}));
     page.append(gradient);
-    page.append(new Gtk.Label({label: 'Resize using the window edges. Use Preferences to replay a transition.',
-        xalign: 0, wrap: true, css_classes: ['dim-label']}));
     content.set_content(page);
     window.set_content(content);
     style(options.theme);
@@ -80,10 +86,12 @@ function style(theme) {
 const control = (action, options) => service('Control', '(ss)', [action, JSON.stringify(options ?? {})]);
 const state = () => control('state');
 
-async function until(predicate, summary, bound = 4500) {
+async function until(predicate, summary, check = () => {}, bound = 5200) {
     const deadline = GLib.get_monotonic_time() + 1000 * bound;
     do {
+        check();
         const observed = await state();
+        check();
         if (predicate(observed))
             return observed;
         await wait(45);
@@ -120,7 +128,7 @@ async function run(action, options) {
     if (action === 'open') {
         if (current.mapped) {
             await control('close', {...options, silent: 'close'});
-            await until(s => !s.mapped, 'the test window to close');
+            await until(s => transitionSettled('close', s), 'the test window to close');
         }
         return show(options, false);
     }
@@ -135,11 +143,11 @@ async function run(action, options) {
     }[action];
     if (opposing?.[1]) {
         await control(opposing[0], {...options, silent: opposing[0]});
-        await until(opposing[2], 'the initial window state');
+        await until(s => transitionSettled(opposing[0], s), 'the initial window state');
     }
     if (['maximize', 'unmaximize'].includes(action) && current.minimized) {
         await control('restore', {...options, silent: 'restore'});
-        await until(s => !s.minimized, 'the test window to restore');
+        await until(s => transitionSettled('restore', s), 'the test window to restore');
     }
     await control(action, options);
     const done = {
@@ -150,6 +158,94 @@ async function run(action, options) {
         unmaximize: s => !s.maximized,
     }[action];
     return until(done, EVENTS[action].toLowerCase());
+}
+
+async function closeExisting(check) {
+    // On cancellation an opening may have been requested but not mapped yet.
+    const current = await until(s => !s.animating && (!target || s.mapped), 'the previous preview to settle', check);
+    if (current.mapped) {
+        await control('close', {silent: 'close'});
+        await until(s => transitionSettled('close', s), 'the previous preview to close', check);
+    }
+}
+
+async function interactive(request, check) {
+    const {event, configuredPair, options = {}} = request;
+    lastPreview = request;
+    await closeExisting(check);
+    check();
+    const overrides = await control('plan', {event, configuredPair, overrides: options.overrides});
+    const transitions = [];
+    const holdsMs = [];
+    try {
+        await runPreview(event, async step => {
+            const started = GLib.get_monotonic_time();
+            const transitionOptions = {overrides: {[step]: overrides[step]}};
+            await control(step, transitionOptions);
+            check();
+            if (step === 'open')
+                createWindow({...options, effectName: EFFECTS[overrides[event].selection]?.name ??
+                    MODES[overrides[event].selection]});
+            await until(s => transitionSettled(step, s), EVENTS[step].toLowerCase(), check);
+            transitions.push({event: step, effect: overrides[step].selection,
+                requestedMs: overrides[step].duration ?? null,
+                completedMs: (GLib.get_monotonic_time() - started) / 1000});
+        }, async () => {
+            const started = GLib.get_monotonic_time();
+            const deadline = started + 750_000;
+            while (GLib.get_monotonic_time() < deadline) {
+                check();
+                await wait(Math.min(50, Math.max(1, Math.ceil((deadline - GLib.get_monotonic_time()) / 1000))));
+            }
+            holdsMs.push((GLib.get_monotonic_time() - started) / 1000);
+        }, check);
+        return {transitions, holdsMs};
+    } finally {
+        // Keep the current actor identity while a successor waits for an in-flight close.
+        await control('clear-overrides').catch(() => {});
+    }
+}
+
+function submit(request) {
+    const action = request.action ?? 'open';
+    if (action === 'preview')
+        return queue.enqueue(check => interactive(request, check));
+    if (action === 'stop') {
+        return queue.enqueue(async check => {
+            try {
+                await closeExisting(check);
+            } catch (error) {
+                if (error instanceof PreviewCancelled)
+                    throw error;
+                target?.close();
+            } finally {
+                await control('clear').catch(() => {});
+            }
+        });
+    }
+    return queue.enqueue(async () => {
+        if (Array.isArray(request.actions)) {
+            if (request.actions.length > 2)
+                throw new Error('Studio accepts up to two transitions per request.');
+            const pause = Math.max(0, Math.min(3000, request.options?.pause ?? 750));
+            for (const [index, step] of request.actions.entries()) {
+                await run(step, request.options ?? {});
+                await until(s => transitionSettled(step, s), 'the transition to settle');
+                if (index < request.actions.length - 1 && pause)
+                    await wait(pause);
+            }
+            return {};
+        }
+        const result = await run(action, request.options ?? {});
+        if (!request.options?.raw && Object.hasOwn(EVENTS, action))
+            return until(s => transitionSettled(action, s), EVENTS[action].toLowerCase());
+        return result;
+    }, false);
+}
+
+function report(error) {
+    if (!(error instanceof PreviewCancelled))
+        printerr(error.message);
 }
 
 app.connect('startup', () => {
@@ -170,31 +266,23 @@ app.connect('startup', () => {
 
 app.connect('command-line', (_app, commandLine) => {
     const [, argument = '{}'] = commandLine.get_arguments();
-    queue = queue.then(async () => {
+    app.hold();
+    (async () => {
         try {
-            const request = JSON.parse(argument);
-            if (Array.isArray(request.actions)) {
-                if (request.actions.length > 2)
-                    throw new Error('Studio accepts up to two transitions per request.');
-                for (const action of request.actions) {
-                    await run(action, request.options ?? {});
-                    await wait(75);
-                    await until(s => !s.animating, 'the transition to settle');
-                    await wait(Math.max(0, Math.min(500, request.options?.pause ?? 100)));
-                }
-            } else {
-                const result = await run(request.action ?? 'open', request.options ?? {});
+            const result = await submit(JSON.parse(argument));
+            if (result)
                 commandLine.print_literal(JSON.stringify(result) + '\n');
-            }
-            commandLine.set_exit_status(0);
         } catch (error) {
-            commandLine.printerr_literal(error.message + '\n');
-            commandLine.set_exit_status(1);
+            if (!(error instanceof PreviewCancelled)) {
+                commandLine.printerr_literal('WindowFX preview: ' + error.message + '\n');
+                commandLine.set_exit_status(1);
+            }
             refreshExitTimer();
         } finally {
-            commandLine.done?.();
+            commandLine.done();
+            app.release();
         }
-    });
+    })();
     return 0;
 });
 

@@ -6,6 +6,8 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {competingExtensions, inspectCompositor} from './src/compat.js';
 import {Compositor} from './src/compositor.js';
 import {Diagnostics} from './src/diagnostics.js';
+import {legacySettings} from './src/legacy-settings.js';
+import {ProfileResolver} from './src/profiles.js';
 import {PreviewService} from './src/preview.js';
 import {SettingsStore} from './src/settings.js';
 import {ShaderRenderer} from './src/shaders.js';
@@ -16,15 +18,25 @@ export default class WindowFX extends Extension {
     enable() {
         this.settings = this.getSettings();
         this.diagnostics = new Diagnostics(this.settings);
-        this.store = new SettingsStore(this.settings, error => this.diagnostics.error(error, 'configuration'));
+        this.store = new SettingsStore(this.settings, error => this.diagnostics.error(error, 'configuration'),
+            legacySettings(this));
         this.desktopSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
         this.shellSettings = new Gio.Settings({schema_id: 'org.gnome.shell'});
+        const previewResolver = new ProfileResolver();
         this.preview = new PreviewService(this.diagnostics,
             actor => actor
                 ? this.compositor?.lifecycle.active.has(actor) ?? false
                 : this.compositor?.lifecycle.active.size ?? 0,
-            () => Boolean(this.compositor?.enabled && this.store.current.enabled));
-        this.store.listeners.add(() => this.refresh());
+            () => Boolean(this.compositor?.enabled && this.store.current.enabled),
+            (event, override) => previewResolver.resolve(this.store.current, event, [], 'normal',
+                override ?? {effects: {}}));
+        let enabled = this.store.current.enabled;
+        this.store.listeners.add(config => {
+            if (enabled !== config.enabled) {
+                enabled = config.enabled;
+                this.refresh();
+            }
+        });
         this.extensionSignal = Main.extensionManager.connect('extension-state-changed', () => this.refresh());
         this.preferenceSignal = this.shellSettings.connect('changed::enabled-extensions', () => this.refresh());
         this.power = {onBattery: false};

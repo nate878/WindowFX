@@ -1,137 +1,267 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Adw from 'gi://Adw';
+import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 
-import {EASINGS, EFFECTS, EVENTS, compatible, effectsFor, incompatibility} from './catalog.js';
-import {materialize} from './config.js';
-import {action, button, entry, group, numeric, page, parameter, row, selection} from './prefs-widgets.js';
+import {EASINGS, EFFECTS, EVENTS, sharedEffects, effectsFor} from './catalog.js';
+import {eventPool, materialize} from './config.js';
+import {action, button, dialog, entry, expander, group, numeric, parameter, row, selection, toggle} from './prefs-widgets.js';
 
-export function showEditor(parent, store, id, initialEvent, preview) {
+export function showEditor(parent, store, id, event, launchPreview) {
     const effect = EFFECTS[id];
-    const editor = new Adw.PreferencesWindow({
-        title: effect.name + ' · WindowFX', transient_for: parent, modal: true,
-        default_width: 700, default_height: 670, search_enabled: false,
-    });
-    const effectPage = page(editor, 'Effect Editor', 'preferences-color-symbolic');
-    const main = group(effectPage, effect.name, effect.description);
-    const controls = group(effectPage, 'Parameters', 'Changes apply when saved. Preview uses the current draft.');
-    const presets = group(effectPage, 'Presets', 'Presets can be shared across compatible events.');
-    const selected = Object.hasOwn(EVENTS, initialEvent) ? initialEvent : effect.events[0];
-    let event = selected;
-    let draft;
-    let settingsGroup = null;
-    let presetGroup = null;
+    const title = event ? EVENTS[event] : 'Unified animation';
+    const [editor, page] = dialog(parent, effect.name);
+    const intro = group(page, title);
+    const info = row(intro, effect.name, effect.description);
+    if (effect.preview) {
+        const picture = Gtk.Picture.new_for_resource('/dev/windowfx/previews/' + effect.preview);
+        picture.set_size_request(64, 44);
+        picture.set_can_shrink(true);
+        info.add_prefix(picture);
+    }
+    info.add_suffix(favoriteButton(store, id));
+    const profile = config => event ? config.events[event] : config.unified;
+    let controls, presetControls, timer = 0;
+    const updates = [];
 
-    function notify(title) {
-        editor.add_toast(new Adw.Toast({title}));
+    function flush() {
+        if (timer) {
+            GLib.Source.remove(timer);
+            timer = 0;
+        }
+        if (updates.length) {
+            const edits = updates.splice(0);
+            store.update(config => {
+                const tuning = profile(config).effects[id] ??= {params: {}};
+                for (const edit of edits)
+                    edit(tuning);
+            });
+        }
     }
 
-    function setEvent(value) {
-        event = value;
-        draft = materialize(id, store.current.events[event].effects[id]);
+    function edit(update) {
+        updates.push(update);
+        if (timer)
+            GLib.Source.remove(timer);
+        timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {
+            timer = 0;
+            flush();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    const buttons = row(intro, 'Effect controls');
+    buttons.add_suffix(button('Preview', () => {
+        flush();
+        launchPreview(editor, event ?? effect.events[0]);
+    }, null, 'suggested-action'));
+    buttons.add_suffix(button('Reset Effect', () => {
+        flush();
+        store.update(config => {
+            const tuning = profile(config).effects[id];
+            if (tuning?.duration !== undefined)
+                profile(config).effects[id] = {params: {}, duration: tuning.duration};
+            else
+                delete profile(config).effects[id];
+        });
         render();
-    }
-
-    selection(main, 'Event', EVENTS, event, setEvent);
+    }));
 
     function render() {
-        if (settingsGroup)
-            effectPage.remove(settingsGroup);
-        settingsGroup = group(effectPage, compatible(id, event) ? EVENTS[event] : 'Unavailable',
-            incompatibility(id, event));
-        if (!compatible(id, event))
-            return;
-        numeric(settingsGroup, 'Effect duration', draft.duration, 60, 3000, 10,
-            value => { draft.duration = value; }, 'Milliseconds. An event-wide duration takes priority.',
-            effect.duration);
-        selection(settingsGroup, 'Easing', EASINGS, draft.easing, value => { draft.easing = value; });
+        if (controls)
+            page.remove(controls);
+        if (presetControls)
+            page.remove(presetControls);
+        const tuning = materialize(id, profile(store.current).effects[id]);
+        controls = group(page, 'Appearance and motion');
+        selection(controls, 'Easing', EASINGS, tuning.easing, value => edit(data => { data.easing = value; }));
+        for (const [key, definition] of Object.entries(effect.params)) {
+            parameter(controls, definition, tuning.params[key], value => {
+                edit(data => { data.params[key] = value; });
+            });
+        }
         if (effect.seed) {
-            const seedRow = numeric(settingsGroup, 'Fixed seed', draft.seed ?? 0, 0, 2147483647, 1,
-                value => { draft.seed = value; }, 'Set a repeatable seed for this effect.', undefined, false);
-            seedRow.widget.add_suffix(button('Use a random seed', () => {
-                draft.seed = undefined;
-                notify('Random seed enabled');
-            }, 'media-playlist-shuffle-symbolic'));
+            const fixed = toggle(controls, 'Repeatable variation', tuning.seed !== undefined, value => {
+                seed.widget.sensitive = value;
+                edit(data => {
+                    if (value)
+                        data.seed = seed.value();
+                    else
+                        delete data.seed;
+                });
+            });
+            const seed = numeric(controls, 'Seed', tuning.seed ?? 0, 0, 2147483647, 1,
+                value => edit(data => { data.seed = value; }), '', undefined, false);
+            seed.widget.sensitive = fixed.active;
         }
-        for (const [key, definition] of Object.entries(effect.params))
-            parameter(settingsGroup, definition, draft.params[key], value => { draft.params[key] = value; });
+        presetControls = group(page, '');
+        buildPresets(presetControls);
+    }
 
-        const apply = row(settingsGroup, 'Use this draft');
-        apply.add_suffix(button('Preview', () => {
-            const eventData = store.current.events[event];
-            const options = {overrides: {[event]: {
-                selection: id, duration: eventData.duration, effects: {[id]: draft},
-            }}};
-            preview({action: event, options}, editor);
-        }, 'media-playback-start-symbolic'));
-        apply.add_suffix(button('Save for ' + EVENTS[event], () => {
-            store.update(config => { config.events[event].effects[id] = draft; });
-            notify('Saved for ' + EVENTS[event].toLowerCase());
-        }, null, 'suggested-action'));
-        apply.add_suffix(button('Reset draft', () => {
-            draft = materialize(id);
+    function buildPresets(container) {
+        const presets = expander(container, 'Presets');
+        const selected = Object.fromEntries(Object.entries(store.current.presets)
+            .filter(([, preset]) => preset.effect === id).map(([name]) => [name, name]));
+        let name = '';
+        selection(presets, 'Saved preset', {'': 'Choose a preset', ...selected}, '', value => {
+            name = value;
+            apply.sensitive = remove.sensitive = Boolean(name);
+        });
+        const apply = action(presets, 'Use selected preset', 'Apply', () => {
+            flush();
+            store.update(config => {
+                const data = config.presets[name];
+                if (!data)
+                    return;
+                const {effect: _, duration, ...appearance} = data;
+                const current = profile(config);
+                current.effects[id] = {...appearance, duration: current.effects[id]?.duration};
+                if (duration !== undefined)
+                    current.duration = duration;
+            });
             render();
-        }, 'edit-undo-symbolic'));
+        }, 'Includes the saved duration when available.');
+        const remove = action(presets, 'Remove selected preset', 'Delete', () => {
+            flush();
+            store.update(config => { delete config.presets[name]; });
+            render();
+        });
+        apply.sensitive = remove.sensitive = false;
+        const newName = entry(presets, 'New preset name');
+        action(presets, 'Keep these settings as a preset', 'Save', () => {
+            flush();
+            const key = newName.text.trim();
+            if (!key || Object.hasOwn(store.current.presets, key)) {
+                editor.add_toast(new Adw.Toast({title: 'Enter a new, unused preset name.'}));
+                return;
+            }
+            store.update(config => {
+                const current = profile(config);
+                config.presets[key] = {effect: id, ...materialize(id, current.effects[id], current.duration)};
+            });
+            if (!Object.hasOwn(store.current.presets, key)) {
+                editor.add_toast(new Adw.Toast({title: 'Enter a valid preset name of up to 128 characters.'}));
+                return;
+            }
+            render();
+            editor.add_toast(new Adw.Toast({title: 'Preset saved'}));
+        });
     }
 
-    function renderPresets(preferred = '') {
-        if (presetGroup)
-            effectPage.remove(presetGroup);
-        presetGroup = group(effectPage, 'Manage Presets');
-        const options = {'': 'Choose a preset'};
-        for (const [name, value] of Object.entries(store.current.presets)) {
-            if (value.effect === id)
-                options[name] = name;
-        }
-        let chosen = preferred;
-        selection(presetGroup, 'Saved presets', options, preferred, value => { chosen = value; });
-        const name = entry(presetGroup, 'Preset name');
-        const commands = row(presetGroup, 'Preset actions');
-        const save = (kind, data) => {
-            const newName = name.text.trim();
-            if (!newName || Object.hasOwn(store.current.presets, newName)) {
-                notify('Enter a new, unused preset name.');
-                return;
-            }
-            store.update(config => { config.presets[newName] = {effect: id, ...data}; });
-            if (!Object.hasOwn(store.current.presets, newName)) {
-                notify('Use up to 128 letters, numbers, spaces or common filename characters.');
-                return;
-            }
-            if (kind === 'rename')
-                store.update(config => { delete config.presets[chosen]; });
-            renderPresets(newName);
-            notify('Saved preset');
-        };
-        commands.add_suffix(button('Load preset', () => {
-            if (chosen) {
-                draft = materialize(id, store.current.presets[chosen]);
-                render();
-                notify('Loaded as a draft');
-            }
-        }, 'document-open-symbolic'));
-        commands.add_suffix(button('Save draft as a new preset', () => save('new', draft), 'document-save-symbolic'));
-        commands.add_suffix(button('Duplicate preset', () => {
-            if (chosen)
-                save('copy', store.current.presets[chosen]);
-        }, 'edit-copy-symbolic'));
-        commands.add_suffix(button('Rename preset', () => {
-            if (chosen)
-                save('rename', store.current.presets[chosen]);
-        }, 'document-edit-symbolic'));
-        commands.add_suffix(button('Delete preset', () => {
-            if (chosen) {
-                store.update(config => { delete config.presets[chosen]; });
-                renderPresets();
-                notify('Deleted preset');
-            }
-        }, 'user-trash-symbolic'));
-    }
-    controls.add(new Gtk.Label({label: 'Sliders mark the original default. Use the adjacent field for exact values.',
-        wrap: true, xalign: 0, css_classes: ['dim-label']}));
-    action(presets, 'Preset workflow', 'Manage', () => renderPresets(), 'Save, load, duplicate, rename or delete.');
-    setEvent(event);
-    renderPresets();
+    render();
+    editor.connect('close-request', () => {
+        flush();
+        return false;
+    });
     editor.present();
-    return editor;
+}
+
+function favoriteButton(store, id, onChange = () => {}) {
+    const control = button('Toggle favorite', () => {
+        store.update(config => {
+            if (config.favorites.includes(id))
+                config.favorites = config.favorites.filter(item => item !== id);
+            else
+                config.favorites.push(id);
+        });
+        refresh();
+        onChange();
+    }, 'starred-symbolic');
+    function refresh() {
+        const favorite = store.current.favorites.includes(id);
+        control.icon_name = favorite ? 'starred-symbolic' : 'non-starred-symbolic';
+        control.tooltip_text = favorite ? 'Remove from favorites' : 'Add to favorites';
+    }
+    refresh();
+    return control;
+}
+
+export function showRandom(parent, store, event) {
+    const [window, page] = dialog(parent, 'Customize Random');
+    const ids = event ? effectsFor(event) : sharedEffects;
+    const read = () => eventPool(store.current, event);
+    const edit = change => store.update(config => change(eventPool(config, event)));
+    const options = group(page, event ? EVENTS[event] : 'Shared selection');
+    toggle(options, 'Avoid immediate repeats', read().avoidRepeat, value => edit(pool => { pool.avoidRepeat = value; }));
+    const filter = toggle(options, 'Use only favorites', read().favoritesOnly, value => {
+        edit(pool => { pool.favoritesOnly = value; });
+        refresh();
+    });
+    const list = group(page, 'Effects');
+    const search = new Gtk.SearchEntry({placeholder_text: 'Search effects'});
+    list.set_header_suffix(search);
+    const bulk = row(list, 'Selection');
+    bulk.add_suffix(button('Select all', () => {
+        edit(pool => {
+            for (const id of ids)
+                pool.weights[id] ??= 1;
+        });
+        refresh();
+    }));
+    bulk.add_suffix(button('Clear all', () => {
+        edit(pool => { pool.weights = {}; });
+        refresh();
+    }));
+    const status = row(list, '');
+    const choices = new Map();
+    let refreshing = false;
+    for (const id of ids) {
+        const item = row(list, EFFECTS[id].name);
+        const checkbox = new Gtk.CheckButton({valign: Gtk.Align.CENTER});
+        item.add_prefix(checkbox);
+        item.activatable_widget = checkbox;
+        checkbox.update_property([Gtk.AccessibleProperty.LABEL], [EFFECTS[id].name]);
+        checkbox.connect('toggled', () => {
+            if (refreshing)
+                return;
+            edit(pool => {
+                if (checkbox.active)
+                    pool.weights[id] = 1;
+                else
+                    delete pool.weights[id];
+            });
+            refresh();
+        });
+        item.add_suffix(favoriteButton(store, id, refresh));
+        choices.set(id, {item, checkbox});
+    }
+    const advanced = expander(group(page, ''), 'Advanced random settings');
+    toggle(advanced, 'Vary colors and numeric parameters', read().varyParams, value => {
+        edit(pool => { pool.varyParams = value; });
+    });
+    const weights = expander(advanced, 'Weights', 'Higher weights make an enabled effect more likely.');
+    for (const [id, choice] of choices) {
+        choice.weight = numeric(weights, EFFECTS[id].name, 1, 1, 20, 1, value => {
+            if (!refreshing)
+                edit(pool => { pool.weights[id] = value; });
+        }, '', undefined, false);
+    }
+
+    function refresh() {
+        const pool = read();
+        const query = search.text.trim().toLowerCase();
+        const eligible = ids.filter(id => pool.weights[id] && (!filter.active || store.current.favorites.includes(id)));
+        let visible = 0;
+        refreshing = true;
+        try {
+            for (const [id, choice] of choices) {
+                choice.item.visible = EFFECTS[id].name.toLowerCase().includes(query) &&
+                    (!filter.active || store.current.favorites.includes(id));
+                visible += Number(choice.item.visible);
+                choice.checkbox.active = Boolean(pool.weights[id]);
+                choice.weight.widget.visible = choice.checkbox.active;
+                choice.weight.reset(pool.weights[id] ?? 1);
+            }
+            status.title = visible ? eligible.length + ' eligible effects' : 'No matching effects';
+            status.subtitle = eligible.length ? (event ? '' : 'Each window event uses its compatible effects.')
+                : event ? 'WindowFX uses the system animation.'
+                    : 'WindowFX uses the resizing fallback or the system animation.';
+        } finally {
+            refreshing = false;
+        }
+    }
+
+    search.connect('search-changed', refresh);
+    refresh();
+    window.present();
 }

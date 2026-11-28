@@ -2,11 +2,12 @@
 import Clutter from 'gi://Clutter';
 
 export const lerp = (start, end, t) => start + (end - start) * t;
-export const easing = id => ({
+const easings = {
     linear: t => t,
     ease: t => t * t * (3 - 2 * t),
     out: t => 1 - (1 - t) ** 3,
-})[id];
+};
+export const easing = id => easings[id];
 
 export function timeline(state, actor, duration, draw, sample) {
     const animation = new Clutter.Timeline({duration});

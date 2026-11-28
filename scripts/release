@@ -2,33 +2,46 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
-root=$PWD
-dest=${1:-"$root/dist"}
-evidence=${2:-}
+dest=${1:-"$PWD/dist"}
 mkdir -p -- "$dest"
 dest=$(realpath -- "$dest")
-revision=$(python3 -c "import json; print(json.load(open('metadata.json'))['version'])")
-version="WindowFX-$revision"
+version=$(python3 -c "import json; print(json.load(open('metadata.json'))['version-name'])")
+bundle="WindowFX-$version"
 archive="windowfx@windowfx.dev.zip"
-stage=$(mktemp -d)
-trap 'rm -rf -- "$stage"' EXIT
 ./scripts/build "$dest/$archive"
-git bundle create "$dest/$version.git.bundle" --all
-bundle="$stage/$version"
-mkdir -p -- "$bundle"
-cp "$dest/$archive" "$dest/$version.git.bundle" README.md LICENSE "$bundle/"
-cp -R docs LICENSES "$bundle/"
-cp scripts/{install,update,uninstall,diagnose} "$bundle/"
-if [[ -n "$evidence" ]]; then
-    cp -R "$evidence" "$bundle/evidence"
-fi
+cp -- install.sh "$dest/install-windowfx.sh"
+stage=$(mktemp -d)
+output=$(mktemp -- "$dest/.windowfx-release.XXXXXXXX")
+trap 'rm -rf -- "$stage"; rm -f -- "$output"' EXIT
+mkdir -p "$stage/$bundle"
+cp -- "$dest/$archive" README.md CHANGELOG.md LICENSE install.sh bench-client.js scripts/{uninstall,diagnose} "$stage/$bundle/"
+cp -R -- docs LICENSES "$stage/$bundle/"
+tar --sort=name --mtime=2026-01-01 --owner=0 --group=0 --numeric-owner --exclude=__pycache__ \
+    --exclude='schemas/gschemas.compiled' --exclude='resources/*.gresource' \
+    -cf - README.md CHANGELOG.md LICENSE LICENSES REUSE.toml metadata.json package.json extension.js prefs.js studio.js \
+    bench-client.js install.sh docs scripts schemas src resources tests \
+    | gzip -n > "$stage/$bundle/$bundle-source.tar.gz"
 (
-    cd "$stage"
-    zip -qr "$stage/$version-Zorin.zip" "$version"
+    cd "$stage/$bundle"
+    find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
 )
+python3 - "$stage" "$output" <<'PY'
+from pathlib import Path
+import sys
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+root, target = map(Path, sys.argv[1:])
+with ZipFile(target, 'w', ZIP_DEFLATED) as archive:
+    for path in sorted(root.rglob('*')):
+        if path.is_file():
+            item = ZipInfo(path.relative_to(root).as_posix(), (2026, 1, 1, 0, 0, 0))
+            item.external_attr = (0o100755 if path.stat().st_mode & 0o100 else 0o100644) << 16
+            archive.writestr(item, path.read_bytes(), ZIP_DEFLATED, compresslevel=9)
+PY
+chmod 0644 "$output"
+mv -f -- "$output" "$dest/$bundle-complete.zip"
 (
-    mv -- "$stage/$version-Zorin.zip" "$dest/$version-Zorin.zip"
     cd "$dest"
-    sha256sum "$archive" "$version.git.bundle" "$version-Zorin.zip" > SHA256SUMS
+    sha256sum "$archive" "$bundle-complete.zip" install-windowfx.sh > SHA256SUMS
 )
 printf 'Release files saved under %s\n' "$dest"

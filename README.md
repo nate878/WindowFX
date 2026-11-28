@@ -1,86 +1,52 @@
-# WindowFX for GNOME Shell 46
+# WindowFX
 
-WindowFX adds independent open, close, minimize, restore, maximize and unmaximize animations to GNOME Shell. It integrates the Burn My Windows v49 shader library with four visibility events and adds a directional Magic Lamp and five geometry transitions. Preferences and Studio use GTK4 and Libadwaita.
+**Window animations for GNOME Shell 46.** Choose a shared effect or tune each window action independently. WindowFX uses native GTK preferences and a real preview window.
 
-The target is **Zorin OS 18.1 on GNOME Shell 46**. Run the diagnostic command on your Zorin desktop to record its exact package builds and Wayland session before activation. The [test report](docs/Test-results.md) records the specific Ubuntu GNOME 46 builds exercised in the cloud and the remaining Zorin hardware checks.
+[Download the latest release](https://github.com/nate878/WindowFX/releases/latest) · [Release notes](CHANGELOG.md) · [Installation and rollback](docs/Installation.md)
 
-## Install in your account
+![WindowFX Unified preferences with the Portal effect selected in dark mode](docs/screenshots/unified-dark.png)
 
-Open a terminal in the extracted release bundle while logged into GNOME.
+## Animations
 
-```bash
-./diagnose
-./install --enable ./windowfx@windowfx.dev.zip
-```
+- **Open, close, minimize, and restore** with 26 effects including Portal, Glide, Aura Glow, and Incinerate.
+- **Minimize and restore** with Magic Lamp, which follows taskbar icon geometry where available.
+- **Maximize and unmaximize** with Smooth Scale, Spring, Fade and Scale, Elastic, or Edge Glow.
+- **Random** draws from a checklist of compatible effects. **Preview** shows both directions with a viewing pause.
 
-On a first install GNOME Shell may discover the extension at your next login. The installer prints an activation command if that applies. Log in again at a convenient time, then run the commands below.
+<details>
+<summary>Watch Portal and Magic Lamp in Studio</summary>
 
-```bash
+![Live recording of WindowFX Studio opening and closing a GTK window with Portal](docs/screenshots/portal-preview.gif)
+
+![Live recording of Magic Lamp minimizing and restoring the GTK preview window](docs/screenshots/magic-lamp-preview.gif)
+
+</details>
+
+## Install
+
+WindowFX supports **GNOME Shell 46**. The release was tested on Zorin OS 18.1 with Mutter 46.2 and Wayland.
+
+Download `windowfx@windowfx.dev.zip` from the [latest release](https://github.com/nate878/WindowFX/releases/latest), then run this from your Downloads folder.
+
+```sh
+gnome-extensions install windowfx@windowfx.dev.zip
 gnome-extensions enable windowfx@windowfx.dev
-gnome-extensions prefs windowfx@windowfx.dev
 ```
 
-To test with Burn My Windows installed, temporarily disable its extension while you try WindowFX. The same applies to an active Magic Lamp, Wobbly Windows, or another extension that owns the relevant compositor methods. Performance in WindowFX Preferences shows detected conflicts. Both installations and their settings can coexist.
+If GNOME says the extension is missing, log out and back in when convenient, then run the enable command again. For upgrades, use the optional installer so it can back up the current files and settings first.
 
-```bash
-gnome-extensions disable burn-my-windows@schneegans.github.com
-gnome-extensions enable windowfx@windowfx.dev
+Download and review `install-windowfx.sh` from the same release. Run one command to fetch, verify, and install the latest package with your user account.
+
+```sh
+bash ./install-windowfx.sh --latest --enable
 ```
 
-## Use
+## Troubleshooting
 
-- **Animations** sets the effect, duration override and effect editor for each event.
-- **Effects** provides a searchable library, favorites and editors for effect-specific parameters. Save drafts per event or reuse them through presets. Preview sends the draft to Studio.
-- **Applications** selects an installed application or a visible window and edits normal, dialog or utility rules.
-- **Random** configures separate weighted pools. Set an event to Random Pool on Animations to use its pool.
-- **Studio** opens an actual GTK window and runs all six compositor operations. Test both directions to compare an event with its opposite.
-- **Performance** controls the concurrency limit, Magic Lamp mesh detail, reduced motion, fullscreen bypass and battery behavior.
-- **Settings** imports and exports versioned JSON, resets preferences and provides an emergency master switch.
+Open WindowFX in the Extensions app to see its status. If it reports a competing animation extension, disable that extension before enabling WindowFX. If animations still look unchanged, check the WindowFX master switch and GNOME’s animation setting. See [installation, recovery, and rollback](docs/Installation.md) for upgrade and removal steps.
 
-WindowFX opens with Glide, minimizes with Magic Lamp and maximizes with Smooth Scale. Change those selections independently as needed.
+## Credits
 
-## Validate on your Zorin desktop
+WindowFX is GPL-3.0-or-later. The shader library and artwork come from Simon Schneegans and the [Burn My Windows](https://github.com/Schneegans/Burn-My-Windows) contributors. See the [upstream notices and revisions](docs/Upstream.md) and [license texts](LICENSES/).
 
-Collect a read-only environment report before activation. Run the stress suite from an ordinary desktop workspace with animations enabled and Overview closed. It opens, minimizes, restores, resizes and closes visible test windows. Close other Studio tests before starting.
-
-```bash
-./diagnose --output environment.json
-./diagnose --stop-studio --stress 100 --matrix --interrupt --cycles 20 --concurrent --output validation.json
-```
-
-The suite reports completed hooks, recovery paths, frame intervals sampled from custom animations, GNOME Shell CPU and resident memory, and whole-GPU samples when `nvidia-smi` is available. `--cycles` temporarily disables and re-enables WindowFX. Ordinary settings and unrelated extensions stay as configured. The diagnostic logs remain local.
-
-Compare the equal GTK opening and closing workload in three separate runs. Select the corresponding extension state before each command.
-
-```bash
-./diagnose --benchmark native --output native.json
-./diagnose --benchmark upstream --output burn-my-windows.json
-./diagnose --benchmark windowfx --output windowfx.json
-```
-
-See [Architecture](docs/Architecture.md), [Effect compatibility](docs/Effect-compatibility.md), [Test results](docs/Test-results.md), [Upstream revisions](docs/Upstream.md), and the [manual checklist](docs/Manual-checklist.md).
-
-## Recover, update or uninstall
-
-```bash
-gnome-extensions disable windowfx@windowfx.dev
-```
-
-If Shell is unresponsive, move the single directory `~/.local/share/gnome-shell/extensions/windowfx@windowfx.dev` out of the extension directory from a text console, then log into a new session when convenient. Substitute `$XDG_DATA_HOME` if you use a custom data location.
-
-Run `./update ./windowfx@windowfx.dev.zip` with a new release to replace the installed files. The scripts put the previous version in `~/.local/state/windowfx` or your configured state directory. Run `./uninstall` to disable WindowFX and move its files to a recoverable backup. Your WindowFX settings remain in dconf.
-
-To restore Burn My Windows after testing, disable WindowFX and run `gnome-extensions enable burn-my-windows@schneegans.github.com`.
-
-## Build and test from source
-
-Use Python 3, `glib-compile-schemas` and `glib-compile-resources`. Ubuntu supplies the resource compiler in `libglib2.0-dev-bin`. Node.js runs the dependency-free unit tests.
-
-```bash
-node --test tests/*.test.js
-./scripts/build
-```
-
-The ZIP contains a deterministic file order, timestamps and permissions. The source, original credits and applicable licenses are in this repository. Install, update and uninstall require no root permissions.
-
-The release bundle includes the source history as `WindowFX-1.git.bundle`. Recreate the repository with `git clone WindowFX-1.git.bundle WindowFX`.
+[More screenshots and validation](docs/Validation-1.1.md) · [Effect compatibility](docs/Effect-compatibility.md) · [Architecture](docs/Architecture.md) · [Build and development](docs/Development.md)
