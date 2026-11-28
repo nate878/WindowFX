@@ -28,8 +28,8 @@ The reported Zorin 18.1 desktop, RTX 3060 Ti, NVIDIA driver 595.99.02 and its Wa
 | Cancellation | Close interrupted an open. Eight rapid minimize/restore cycles left the test window restored. An in-flight minimize survived extension disablement and a later restore. |
 | Enable and disable | 20 cycles per session with active hooks after re-enable. |
 | Concurrent windows | Four GTK windows at a time, 32 open and 32 close operations per session. All 32 X11 opens finished. On Wayland Mutter canceled 15 opens during the concurrent workload. All concurrent operations drained. |
-| Application and random rules | An X11 GTK application matched its app identity and selected Fire and No Animation independently. Separate random pools produced four expected closing effects and alternated between the two opening effects. |
-| Preferences and persistence | Preferences rendered in Wayland and X11. The saved configuration was read back after restarting tested Shell sessions. |
+| Application and random rules | An X11 GTK application matched its app identity and selected Fire and No Animation independently. The window picker returned the GTK application identity. Separate pools produced four expected closing effects and alternated between the opening effects. |
+| Preferences and persistence | Preferences rendered in Wayland and reopened three times in X11. The saved configuration was read back after restarting the X11 Shell session. |
 | Burn My Windows coexistence | Real upstream v49 temporarily owned the hooks. WindowFX surfaced the conflict and automatically resumed after each of two disablements. |
 | Packaging | User-only install, update and uninstall scripts were exercised with separate XDG directories. |
 | Automated tests | Six tests cover renderer metadata, migration and validation, application scope precedence, weighted pools, exactly-once lifecycle and displaced-hook ownership. |
@@ -48,7 +48,7 @@ The same 20-window GTK open/close workload ran under three X11 configurations wi
 | Upstream Burn My Windows v49 | 71.49% | 232.90 MiB | 240.48 MiB | 244.56 MiB |
 | WindowFX | 12.94% | 221.68 MiB | 232.03 MiB | 234.07 MiB |
 
-The WindowFX benchmark sampled 619 intervals with median 16.67 ms and p95 17.82 ms. Native GNOME and upstream comparison runs record CPU and memory. The release bundle includes the actual JSON reports and Shell logs under `evidence/`.
+The WindowFX benchmark sampled 619 intervals with median 16.67 ms and p95 17.82 ms. Native GNOME and upstream comparison runs record CPU and memory. The final Wayland artifact also passed a 116-pair regression sweep with 1,753 sampled intervals. The release bundle includes JSON reports, Shell logs and captures from the isolated sessions under `evidence/`.
 
 ## Remaining verification
 
