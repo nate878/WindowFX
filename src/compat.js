@@ -61,15 +61,3 @@ export function geometryEvent(actor, which, oldFrame) {
     return oldMatchedWorkArea ? 'unmaximize' : null;
 }
 
-export function replacement(object, key, value) {
-    const previous = Object.getOwnPropertyDescriptor(object, key);
-    Object.defineProperty(object, key, {configurable: true, writable: true, value});
-    return () => {
-        if (object[key] !== value)
-            return;
-        if (previous)
-            Object.defineProperty(object, key, previous);
-        else
-            delete object[key];
-    };
-}

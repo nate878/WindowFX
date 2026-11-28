@@ -75,7 +75,9 @@ fi
 mv -- "$stage" "$target"
 printf 'Installed %s\n' "$target"
 if "$enable"; then
-    if gnome-extensions info "$uuid" >/dev/null 2>&1 && gnome-extensions enable "$uuid"; then
+    if [[ -n "$backup" ]]; then
+        printf 'After your next login, run gnome-extensions enable %s\n' "$uuid"
+    elif gnome-extensions info "$uuid" >/dev/null 2>&1 && gnome-extensions enable "$uuid"; then
         printf 'WindowFX enabled. A new session may be needed to load updated extension code.\n'
     else
         printf 'After your next login, run gnome-extensions enable %s\n' "$uuid"

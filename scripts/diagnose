@@ -162,6 +162,7 @@ def environment():
     return {'distribution': os_release, 'kernel': optional('uname', '-sr'),
             'shell': optional('gnome-shell', '--version'), 'gjs': optional('gjs', '--version'),
             'packages': packages, 'protocol': os.getenv('XDG_SESSION_TYPE'), 'desktop': os.getenv('XDG_CURRENT_DESKTOP'),
+            'desktopAnimations': optional('gsettings', 'get', 'org.gnome.desktop.interface', 'enable-animations'),
             'nvidia': optional('nvidia-smi', '--query-gpu=name,driver_version,memory.total,display_active',
                                '--format=csv,noheader'), 'secureBoot': optional('mokutil', '--sb-state'),
             'enabledExtensions': optional('gnome-extensions', 'list', '--enabled'),
@@ -261,6 +262,7 @@ def suite(root, args, report):
                     studio.call('minimize', {'raw': True, 'overrides': set_for('magic-lamp', 'minimize', 1800)})
                     if not status()['active']:
                         raise RuntimeError('The disablement test requires an in-flight minimize.')
+                    report['compositor'] = status('Metrics', 'stop')
                     command('gnome-extensions', 'disable', UUID)
                     wait_until(lambda: UUID not in command('gnome-extensions', 'list', '--enabled').splitlines(), 'disablement')
                     command('gnome-extensions', 'enable', UUID)
@@ -271,10 +273,11 @@ def suite(root, args, report):
     finally:
         if 'sampler' in locals():
             report['workload'] = sampler.report()
-        try:
-            report['compositor'] = status('Metrics', 'stop')
-        except (OSError, ValueError, subprocess.SubprocessError):
-            pass
+        if 'compositor' not in report:
+            try:
+                report['compositor'] = status('Metrics', 'stop')
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
         studio.stop()
         if args.cycles:
             # Restore the initial enabled state when an explicit lifecycle test is interrupted.
@@ -328,7 +331,7 @@ def main():
     parser.add_argument('--concurrent', action='store_true', help='Open 4 ordinary GTK windows together in 8 rounds.')
     parser.add_argument('--benchmark', choices=['native', 'upstream', 'windowfx'],
                         help='Run an identical GTK workload in the explicitly selected installed configuration.')
-    parser.add_argument('--rounds', type=int, default=30, help='Number of benchmark rounds.')
+    parser.add_argument('--rounds', type=int, choices=range(1, 501), metavar='N', default=30, help='Number of benchmark rounds.')
     parser.add_argument('--stop-studio', action='store_true', help='Close the running Studio process.')
     parser.add_argument('--output', type=Path, help='Write the JSON report to this file.')
     args = parser.parse_args()

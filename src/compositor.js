@@ -3,10 +3,11 @@ import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {callerEvent, geometryEvent, replacement} from './compat.js';
+import {callerEvent, geometryEvent} from './compat.js';
 import {captureGeometry, startGeometry} from './geometry.js';
 import {windowScope, windowIdentity} from './identity.js';
 import {prepareLamp} from './lamp.js';
+import {replacement, restoreRetiredHook} from './hook-ownership.js';
 import {AnimationLifecycle} from './lifecycle.js';
 import {ProfileResolver} from './profiles.js';
 
@@ -42,6 +43,8 @@ export class Compositor {
 
     install() {
         const wm = this.wm;
+        restoreRetiredHook(wm, '_shouldAnimateActor');
+        restoreRetiredHook(wm, '_prepareAnimationInfo');
         if (Object.hasOwn(wm, '_shouldAnimateActor') || Object.hasOwn(wm, '_prepareAnimationInfo'))
             return 'An animation extension owns one of the required Shell methods.';
         if (['map', 'destroy', 'minimize', 'unminimize', 'size_change']
@@ -79,8 +82,8 @@ export class Compositor {
 
         this.ownsHooks = () => wm._shouldAnimateActor === shouldAnimateWindow &&
             wm._prepareAnimationInfo === prepareWindowGeometry;
-        this.disconnect.push(replacement(wm, '_shouldAnimateActor', shouldAnimateWindow));
-        this.disconnect.push(replacement(wm, '_prepareAnimationInfo', prepareWindowGeometry));
+        this.disconnect.push(replacement(wm, '_shouldAnimateActor', shouldAnimateWindow, true));
+        this.disconnect.push(replacement(wm, '_prepareAnimationInfo', prepareWindowGeometry, true));
         this.connect(this.shellwm, 'kill-window-effects', (_wm, actor) => this.lifecycle.cancel(actor, 'mutter-kill'));
         this.connect(this.shellwm, 'size-changed', (_wm, actor) => this.sizeChanged(actor));
         this.connect(Main.overview, 'showing', () => this.lifecycle.clear('overview'));

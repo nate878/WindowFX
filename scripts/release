@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+cd -- "$(dirname -- "$0")/.."
+root=$PWD
+dest=${1:-"$root/dist"}
+evidence=${2:-}
+mkdir -p -- "$dest"
+dest=$(realpath -- "$dest")
+revision=$(python3 -c "import json; print(json.load(open('metadata.json'))['version'])")
+version="WindowFX-$revision"
+archive="windowfx@windowfx.dev.zip"
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+./scripts/build "$dest/$archive"
+git bundle create "$dest/$version.git.bundle" --all
+bundle="$stage/$version"
+mkdir -p -- "$bundle"
+cp "$dest/$archive" "$dest/$version.git.bundle" README.md LICENSE "$bundle/"
+cp -R docs LICENSES "$bundle/"
+cp scripts/{install,update,uninstall,diagnose} "$bundle/"
+if [[ -n "$evidence" ]]; then
+    cp -R "$evidence" "$bundle/evidence"
+fi
+(
+    cd "$stage"
+    zip -qr "$dest/$version-Zorin.zip" "$version"
+)
+(
+    cd "$dest"
+    sha256sum "$archive" "$version.git.bundle" "$version-Zorin.zip" > SHA256SUMS
+)
+printf 'Release files saved under %s\n' "$dest"

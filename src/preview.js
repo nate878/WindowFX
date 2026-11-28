@@ -119,21 +119,21 @@ export class PreviewService {
             this.session = session;
             if (window && session.sequence === null)
                 session.sequence = window.get_stable_sequence();
-            const now = global.get_current_time();
+            const eventTime = () => global.get_current_time() || global.display.get_current_time_roundtrip();
             switch (action) {
             case 'open':
                 if (!window)
                     session.sequence = null;
                 break;
             case 'close':
-                window.delete(now);
+                window.delete(eventTime());
                 break;
             case 'minimize':
                 window.minimize();
                 break;
             case 'restore':
                 window.unminimize();
-                window.activate(now);
+                window.activate(eventTime());
                 break;
             case 'maximize':
                 window.maximize(Meta.MaximizeFlags.BOTH);

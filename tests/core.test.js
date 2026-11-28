@@ -6,6 +6,7 @@ import test from 'node:test';
 import {EFFECTS, EVENTS, compatible} from '../src/catalog.js';
 import {normalizeConfiguration, parseConfiguration, sanitizeEffect} from '../src/config.js';
 import {AnimationLifecycle} from '../src/lifecycle.js';
+import {replacement, restoreRetiredHook} from '../src/hook-ownership.js';
 import {ProfileResolver} from '../src/profiles.js';
 
 test('the v49 effect catalog covers every renderer module and parameter', () => {
@@ -111,4 +112,20 @@ test('lifecycle completes once through stale callbacks, errors, watchdogs and di
     assert.deepEqual(activity, ['superseded', 'watchdog', 'disabled']);
     assert.equal(pending.size, 0);
     assert.equal(lifecycle.active.size, 0);
+});
+
+test('a competing wrapper stays intact and a retired WindowFX hook can be recovered later', () => {
+    const native = () => 'native';
+    const windowManager = Object.create({animate: native});
+    const extension = () => 'WindowFX';
+    const restore = replacement(windowManager, 'animate', extension, true);
+    const foreign = () => 'foreign';
+    windowManager.animate = foreign;
+    restore();
+    restoreRetiredHook(windowManager, 'animate');
+    assert.equal(windowManager.animate, foreign);
+    windowManager.animate = extension;
+    restoreRetiredHook(windowManager, 'animate');
+    assert.equal(windowManager.animate, native);
+    assert.equal(Object.hasOwn(windowManager, 'animate'), false);
 });
