@@ -65,16 +65,16 @@ set -euo pipefail
 while [[ "$1" != -o ]]; do shift; done
 case "$3" in
     */releases/latest)
-        printf '{"tag_name":"v1.1.0","assets":[{"name":"SHA256SUMS"},{"name":"windowfx@windowfx.dev.zip"}]}' > "$2"
+        printf '{"tag_name":"%s","assets":[{"name":"SHA256SUMS"},{"name":"windowfx@windowfx.dev.zip"}]}' "$WINDOWFX_TEST_TAG" > "$2"
         ;;
-    */releases/download/v1.1.0/SHA256SUMS)
+    */releases/download/"$WINDOWFX_TEST_TAG"/SHA256SUMS)
         if [[ "${WINDOWFX_TEST_CORRUPTED:-false}" == true ]]; then
             printf '%064d  windowfx@windowfx.dev.zip\n' 0 > "$2"
         else
             cp -- "$WINDOWFX_TEST_ASSETS/SHA256SUMS" "$2"
         fi
         ;;
-    */releases/download/v1.1.0/windowfx@windowfx.dev.zip)
+    */releases/download/"$WINDOWFX_TEST_TAG"/windowfx@windowfx.dev.zip)
         cp -- "$WINDOWFX_TEST_ASSETS/windowfx@windowfx.dev.zip" "$2"
         ;;
     *) exit 1 ;;
@@ -82,6 +82,8 @@ esac
 MOCK
 chmod +x "$bin/"*
 export PATH="$bin:$PATH" WINDOWFX_TEST_ASSETS="$assets"
+export WINDOWFX_TEST_TAG
+WINDOWFX_TEST_TAG=$(python3 -c "import json; print('v' + json.load(open('metadata.json'))['version-name'])")
 export XDG_DATA_HOME="$sandbox/data" XDG_STATE_HOME="$sandbox/state"
 installer="$assets/install-windowfx.sh"
 destination="$XDG_DATA_HOME/gnome-shell/extensions/windowfx@windowfx.dev"

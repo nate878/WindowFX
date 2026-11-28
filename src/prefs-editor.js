@@ -52,8 +52,17 @@ export function showEditor(parent, store, id, event, launchPreview) {
 
     const buttons = row(intro, 'Effect controls');
     buttons.add_suffix(button('Preview', () => {
-        flush();
-        launchPreview(editor, event ?? effect.events[0]);
+        const override = {selection: id};
+        if (updates.length) {
+            const saved = profile(store.current).effects[id];
+            const tuning = {...saved, params: {...saved?.params}};
+            for (const update of updates)
+                update(tuning);
+            if (saved?.seed !== undefined && tuning.seed === undefined)
+                tuning.seed = Math.floor(Math.random() * 2147483648);
+            override.effects = {[id]: tuning};
+        }
+        launchPreview(editor, event ?? effect.events[0], override);
     }, null, 'suggested-action'));
     buttons.add_suffix(button('Reset Effect', () => {
         flush();

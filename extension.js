@@ -29,7 +29,8 @@ export default class WindowFX extends Extension {
                 : this.compositor?.lifecycle.active.size ?? 0,
             () => Boolean(this.compositor?.enabled && this.store.current.enabled),
             (event, override) => previewResolver.resolve(this.store.current, event, [], 'normal',
-                override ?? {effects: {}}));
+                override ?? {effects: {}}),
+            actor => this.compositor?.replay(actor));
         let enabled = this.store.current.enabled;
         this.store.listeners.add(config => {
             if (enabled !== config.enabled) {

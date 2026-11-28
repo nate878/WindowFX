@@ -134,6 +134,24 @@ export class Compositor {
         return state;
     }
 
+    replay(actor) {
+        if (!this.enabled || !this.ownsHooks() || this.lifecycle.active.has(actor) ||
+            !actor.visible || !actor.get_texture() || actor.width < 1 || actor.height < 1)
+            return;
+        const event = 'open';
+        const choice = this.choice(actor, event);
+        if (!choice.duration)
+            return;
+        const start = this.shaders.prepare(actor, choice, true, this.diagnostics.sampler());
+        const state = this.newState(actor, event, choice.id, () => {}, choice.duration + 650);
+        try {
+            start(state);
+        } catch (error) {
+            this.diagnostics.error(error, event);
+            state.finish('renderer-error');
+        }
+    }
+
     simple(actor, [event, method], native) {
         this.lifecycle.cancel(actor, 'superseded');
         const choice = this.choice(actor, event);

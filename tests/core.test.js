@@ -7,7 +7,7 @@ import {EFFECTS, EVENTS, compatible} from '../src/catalog.js';
 import {CONFIG_VERSION, copyEvent, normalizeConfiguration, parseConfiguration, sanitizeEffect} from '../src/config.js';
 import {AnimationLifecycle} from '../src/lifecycle.js';
 import {replacement, restoreRetiredHook} from '../src/hook-ownership.js';
-import {PreviewCancelled, PreviewQueue, planPreview, runPreview, transitionSettled} from '../src/preview-sequence.js';
+import {planPreview} from '../src/preview-profile.js';
 import {ProfileResolver} from '../src/profiles.js';
 import {SettingsStore} from '../src/settings.js';
 
@@ -207,56 +207,33 @@ test('copying a random assignment copies only the target event’s eligible sele
     assert.equal(config.events.open.effects['aura-glow'].duration, 199);
 });
 
-test('preview plans use matching directional tuning and a compatible opening', () => {
-    const resolve = event => ({
+test('previews retain the selected tuning for compatible actions and configured opening and closing fallbacks', () => {
+    const choices = {
         open: {id: 'fire', duration: 500, params: {}},
         close: {id: 'portal', duration: 310, easing: 'out', params: {'portal-color': '#abcdef'}},
         minimize: {id: 'magic-lamp', duration: 320, params: {squeeze: .45}},
         restore: {id: 'glide', duration: 510, params: {}},
         maximize: {id: 'smooth', duration: 220, params: {}},
         unmaximize: {id: 'spring', duration: 350, params: {bounce: 1.7}},
-    })[event];
-    const close = planPreview('close', false, resolve, () => 42);
-    assert.deepEqual(Object.keys(close), ['open', 'close']);
-    assert.deepEqual(close.open, close.close);
-    assert.equal(close.open.effects.portal.seed, 42);
-    assert.equal(planPreview('close', true, resolve).open.selection, 'fire');
-    const lamp = planPreview('minimize', false, resolve);
-    assert.deepEqual(Object.keys(lamp), ['open', 'minimize', 'restore']);
+    };
+    const resolve = event => choices[event];
+    const {effect, overrides: portal} = planPreview('close', resolve, () => 42);
+    assert.equal(effect, 'portal');
+    assert.deepEqual(portal.open, portal.close);
+    assert.deepEqual(portal.minimize, portal.restore);
+    assert.equal(portal.open.effects.portal.seed, 42);
+    assert.equal(choices.close.seed, undefined);
+    const {overrides: lamp} = planPreview('minimize', resolve);
     assert.equal(lamp.open.selection, 'fire');
+    assert.equal(lamp.close.selection, 'portal');
     assert.deepEqual(lamp.minimize, lamp.restore);
-    const resize = planPreview('unmaximize', false, resolve);
+    assert.equal(lamp.maximize, undefined);
+    const {overrides: resize} = planPreview('unmaximize', resolve);
     assert.equal(resize.open.selection, 'fire');
+    assert.equal(resize.close.selection, 'portal');
     assert.deepEqual(resize.maximize, resize.unmaximize);
-    assert.equal(transitionSettled('maximize', {mapped: true, maximized: true, pendingGeometry: true}), false);
-    assert.equal(transitionSettled('close', {mapped: false, animating: true}), false);
-    assert.equal(transitionSettled('close', {mapped: false, animating: false}), true);
-});
-
-test('preview sequencing waits for transitions and cancels before another window can run', async () => {
-    const queue = new PreviewQueue();
-    const calls = [];
-    let finish;
-    const pending = new Promise(resolve => { finish = resolve; });
-    await queue.enqueue(check => runPreview('close', async step => {
-        calls.push(step);
-    }, async () => { calls.push('dwell'); }, check));
-    assert.deepEqual(calls, ['open', 'dwell', 'close']);
-
-    calls.length = 0;
-    const preview = queue.enqueue(check => runPreview('restore', async step => {
-        calls.push(step);
-        await pending;
-    }, async () => { calls.push('dwell'); }, check));
-    await Promise.resolve();
-    const replaced = assert.rejects(preview, PreviewCancelled);
-    const firstStop = queue.enqueue(async () => { calls.push('stale stop'); });
-    const stale = assert.rejects(firstStop, PreviewCancelled);
-    const finalStop = queue.enqueue(async () => { calls.push('stop'); });
-    assert.deepEqual(calls, ['open']);
-    finish();
-    await Promise.all([replaced, stale, finalStop]);
-    assert.deepEqual(calls, ['open', 'stop']);
+    assert.equal(resize.minimize, undefined);
+    assert.throws(() => planPreview('unknown', resolve), /Unknown preview event/);
 });
 
 test('lifecycle completes once through stale callbacks, errors, watchdogs and disablement', () => {

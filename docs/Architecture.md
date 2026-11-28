@@ -26,6 +26,6 @@ Visibility shaders rely on Mutter’s retained live actor and render a complete 
 
 ## Studio
 
-The separate GTK application owns the `dev.windowfx.Studio` session bus name. A narrowly scoped bridge binds a preview request to the bus owner, its verified process ID, the window's GTK application identity and Mutter's stable sequence. Studio sends one of the six fixed operations. GNOME Shell handles restore and activation for Wayland. Each override is scoped to one requested operation on the test window. Studio waits for WindowFX’s lifecycle or the native Shell transition and the expected window state before a 750 ms viewing pause. Replays and Stop serialize access to one test window. The shell waits on neither a client nor D-Bus during animation callbacks.
+The separate GTK application owns the `dev.windowfx.Studio` session bus name. The bridge verifies the bus owner, its process ID and the GTK window identity before binding temporary overrides to Mutter's stable window sequence. Studio presents one independent native window. Compatible overrides apply as the user operates it, and its destruction discards them. Replay uses the existing window actor or a single compatible native window action. The shell waits on neither a client nor D-Bus during animation callbacks.
 
 The local diagnostic utility drives this application through ordinary windows. The comparison workload uses a conventional GTK client so the same open/close sequence also runs under native GNOME and upstream Burn My Windows.

@@ -6,7 +6,6 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 
 import {EFFECTS, EVENTS, MODES, compatible, geometryFallbacks, sharedEffects} from './src/catalog.js';
 import {copyEvent, durationFor} from './src/config.js';
-import {service} from './src/bus-client.js';
 import {addAdvanced, choicesFor, nameOf} from './src/prefs-advanced.js';
 import {legacySettings} from './src/legacy-settings.js';
 import {showEditor, showRandom} from './src/prefs-editor.js';
@@ -26,80 +25,39 @@ export default class WindowFXPreferences extends ExtensionPreferences {
         window.set_search_enabled(false);
         window.set_title('WindowFX');
         const notify = title => window.add_toast(new Adw.Toast({title}));
-        const sendStudio = async (request, isCurrent, notifyError) => {
-            if (request.action !== 'stop') {
-                const status = await service('Status').catch(() => { throw new Error('Enable WindowFX to preview animations.'); });
-                if (!status.hooks)
-                    throw new Error(status.reason || 'Enable WindowFX to preview animations.');
-            }
-            if (!isCurrent())
-                return;
-            const child = Gio.Subprocess.new(['gjs', '-m', this.path + '/studio.js', JSON.stringify(request)],
-                Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE);
-            // The first command owns the Studio process. Its window can outlive the
-            // command, so surface failures from stderr without waiting for process exit.
-            const stream = new Gio.DataInputStream({base_stream: child.get_stderr_pipe()});
-            function read() {
-                stream.read_line_async(0, null, (input, result) => {
-                    try {
-                        const [line] = input.read_line_finish_utf8(result);
-                        if (line === null)
-                            return;
-                        if (line.startsWith('WindowFX preview: '))
-                            notifyError(line.slice('WindowFX preview: '.length));
-                        read();
-                    } catch (error) {
-                        notifyError(error.message);
-                    }
-                });
-            }
-            read();
-        };
-        const preview = (parent, firstEvent, label = nameOf(store.current.events[firstEvent]?.selection), id) => {
-            const [previewWindow, panel] = dialog(parent, 'Preview');
-            previewWindow.set_default_size(450, 340);
-            let event = firstEvent;
-            let configuredPair = false;
-            let closed = false;
-            let generation = 0;
-            const controls = group(panel, label ?? 'Animation');
-            const state = row(controls, 'Real window preview');
-            const advanced = expander(controls, 'Preview options');
-            const eventChoices = EFFECTS[id] ? Object.fromEntries(EFFECTS[id].events.map(step => [step, EVENTS[step]])) : EVENTS;
-            selection(advanced, 'Window event', eventChoices, event, value => { event = value; });
-            toggle(advanced, 'Use configured effects in both directions', false, value => { configuredPair = value; });
-            const run = async action => {
-                const token = ++generation;
-                const onError = message => {
-                    if (!closed && token === generation)
-                        previewWindow.add_toast(new Adw.Toast({title: message}));
-                };
-                const options = id && (Object.hasOwn(MODES, id) || compatible(id, event))
-                    ? {overrides: {[event]: {selection: id}}} : {};
-                try {
-                    await sendStudio({action, event, configuredPair, options}, () => token === generation, onError);
-                } catch (error) {
-                    onError(error.message);
+        const preview = (event, override, notifyError = notify) => {
+            const options = override ? {overrides: {[event]: override}} : {};
+            try {
+                const request = JSON.stringify({action: 'preview', event, options});
+                const child = Gio.Subprocess.new(['gjs', '-m', this.path + '/studio.js', request],
+                    Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE);
+                // The first invocation owns the window. Read errors without waiting for it to exit.
+                const stream = new Gio.DataInputStream({base_stream: child.get_stderr_pipe()});
+                function read() {
+                    stream.read_line_async(0, null, (input, result) => {
+                        try {
+                            const [line] = input.read_line_finish_utf8(result);
+                            if (line === null)
+                                return;
+                            if (line.startsWith('WindowFX preview: '))
+                                notifyError(line.slice('WindowFX preview: '.length));
+                            read();
+                        } catch (error) {
+                            notifyError(error.message);
+                        }
+                    });
                 }
-            };
-            const play = button('Replay', () => run('preview'), null, 'suggested-action');
-            state.add_suffix(play);
-            state.add_suffix(button('Stop', () => run('stop')));
-            const manual = row(advanced, 'Manual transition');
-            manual.add_suffix(button('Test', () => run(event)));
-            previewWindow.connect('close-request', () => {
-                closed = true;
-                run('stop');
-                return false;
-            });
-            previewWindow.present();
-            run('preview');
+                read();
+            } catch (error) {
+                notifyError(error.message);
+            }
         };
         const editEffect = (event, id) => {
             if (id === 'random')
                 showRandom(window, store, event);
             else if (Object.hasOwn(EFFECTS, id))
-                showEditor(window, store, id, event, (parent, step) => preview(parent, step, nameOf(id), id));
+                showEditor(window, store, id, event, (parent, step, override) =>
+                    preview(step, override, title => parent.add_toast(new Adw.Toast({title}))));
         };
 
         const animations = page(window, 'Animations', 'preferences-desktop-effects-symbolic');
@@ -157,7 +115,7 @@ export default class WindowFXPreferences extends ExtensionPreferences {
         sharedControls.add_suffix(sharedEdit);
         sharedControls.add_suffix(button('Preview', () => {
             const selected = store.current.unified.selection;
-            preview(window, EFFECTS[selected]?.events[0] ?? 'open', nameOf(selected));
+            preview(EFFECTS[selected]?.events[0] ?? 'open');
         }, null, 'suggested-action'));
 
         const fallback = expander(unified, 'Maximize and unmaximize');
@@ -172,7 +130,7 @@ export default class WindowFXPreferences extends ExtensionPreferences {
         fallbackActions.add_suffix(fallbackEdit);
         fallbackActions.add_suffix(button('Preview', () => {
             const id = store.current.unified.geometryFallback;
-            preview(window, 'maximize', nameOf(id), id);
+            preview('maximize', {selection: id});
         }));
 
         const individual = group(animations, 'Window events');
@@ -184,7 +142,7 @@ export default class WindowFXPreferences extends ExtensionPreferences {
             }, 'preferences-system-symbolic');
             details.widget.add_action(customize);
             details.widget.add_action(button('Preview ' + EVENTS[event].toLowerCase(), () => {
-                preview(window, event);
+                preview(event);
             }, 'media-playback-start-symbolic'));
             const options = choicesFor(event);
             const selector = selection(details, 'Effect', options, store.current.events[event].selection, value => {

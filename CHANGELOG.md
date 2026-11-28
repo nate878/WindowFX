@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- Preview opens one independent Studio window with native window controls. It stays open until closed manually, and Preview replays on the same window.
+- Preview effects apply only to the Studio window. Closing uses the previewed effect when compatible and the configured closing effect otherwise.
+
 ## 1.1.0
 
 - Reorganized Preferences into Animations and Advanced. Effect selection and duration live with the animation assignment. Effect dialogs focus on customization, previews and presets.

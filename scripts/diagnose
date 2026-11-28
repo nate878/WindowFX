@@ -75,7 +75,7 @@ class Studio:
         try:
             owner(STUDIO_APP)
         except subprocess.CalledProcessError:
-            self.process = subprocess.Popen([*self.argv, '{"action":"state"}'],
+            self.process = subprocess.Popen([*self.argv, '{"action":"start"}'],
                                             stdout=subprocess.DEVNULL, env=LOG_ENV)
             wait_until(lambda: owner(STUDIO_APP), 'the Studio application')
         else:
@@ -262,59 +262,52 @@ def suite(root, args, report):
             estimate['controls'] = ['No Animation bypassed the native transition',
                                     'System Default reached the stock path']
             if args.preview:
-                before = status()
-                start_time = time.monotonic()
-                preview = studio.call('preview', {'overrides': set_for('portal', 'close', 300)}, event='close')
-                elapsed = time.monotonic() - start_time
-                after = status()
-                for event in ('open', 'close'):
-                    require_counts(before, after, event, 'portal')
-                if (len(preview.get('holdsMs', [])) != 1 or preview['holdsMs'][0] < 750 or
-                        studio.call('state')['mapped'] or after['active']):
-                    raise RuntimeError(f'Paired preview did not finish both transitions and the 750 ms hold: {preview}')
-                estimate['previewOpenCloseSeconds'] = elapsed
-                estimate['previewOpenClose'] = preview
+                def perform(event, effect, action):
+                    before = status()
+                    action()
+                    def settled():
+                        result = status()
+                        wanted = f'{event}/{effect}/finished'
+                        return result if not result['active'] and counters(result)[wanted] > counters(before)[wanted] else None
+                    after = wait_until(settled, f'preview {event}/{effect} and compositor cleanup')
+                    require_counts(before, after, event, effect)
 
-                before = status()
-                studio.call('preview', {'overrides': set_for('magic-lamp', 'minimize', 200)}, event='minimize')
-                after = status()
-                for event in ('minimize', 'restore'):
-                    require_counts(before, after, event, 'magic-lamp')
-                window = studio.call('state')
-                if not window['visible'] or window['minimized'] or after['active']:
-                    raise RuntimeError('Paired preview left the test window unavailable.')
-                studio.call('stop')
+                def native(event):
+                    return studio.call(event, {'raw': True, 'native': True})
+
+                studio.call('close', {'overrides': set_for('none', 'close')})
+                portal = {'overrides': set_for('portal', 'close', 150)}
+                preview_portal = lambda: studio.call('preview', portal, event='close')
+                perform('open', 'portal', preview_portal)
+                first = studio.call('state')
+                # Give any former automatic closing sequence a chance to run.
+                time.sleep(1.1)
+                if studio.call('state')['sequence'] != first['sequence']:
+                    raise RuntimeError('The preview window did not stay open.')
+                perform('open', 'portal', preview_portal)
+                if studio.call('state')['sequence'] != first['sequence']:
+                    raise RuntimeError('Replay replaced the preview window.')
+                perform('close', 'portal', lambda: native('close'))
                 if studio.call('state')['mapped']:
-                    raise RuntimeError('Stop left a preview window mapped.')
-                estimate['previewMinimizeRestore'] = 'finished and stopped'
+                    raise RuntimeError('The preview window stayed mapped after manual close.')
+                estimate['previewOpenClose'] = 'opened, replayed in place and closed manually'
 
-                before = status()
-                studio.call('preview', {'overrides': set_for('spring', 'unmaximize', 180)}, event='unmaximize')
-                after = status()
-                for event in ('maximize', 'unmaximize'):
-                    require_counts(before, after, event, 'spring')
-                window = studio.call('state')
-                if not window['visible'] or window['maximized'] or after['active']:
-                    raise RuntimeError('Paired resizing preview did not leave the window unmaximized.')
-                estimate['previewMaximizeUnmaximize'] = 'finished and visible'
+                studio.call('preview', {'overrides': set_for('magic-lamp', 'minimize', 150)}, event='minimize')
+                wait_until(lambda: (window := studio.call('state'))['visible'] and not window['animating'],
+                           'the Magic Lamp preview window')
+                perform('minimize', 'magic-lamp', lambda: native('minimize'))
+                perform('restore', 'magic-lamp', lambda: native('restore'))
+                native('close')
+                wait_until(lambda: not (window := studio.call('state'))['mapped'] and not window['animating'],
+                           'the Magic Lamp preview to close')
+                estimate['previewMinimizeRestore'] = 'finished via native transitions'
 
-                options = {'overrides': {**set_for('glide', 'open', 1800), **set_for('portal', 'close', 200)}}
-                request = json.dumps({'action': 'preview', 'event': 'open', 'options': options})
-                before = counters(status())
-                preview = subprocess.Popen([*studio.argv, request], env=LOG_ENV, stdout=subprocess.PIPE,
-                                           stderr=subprocess.PIPE, text=True)
-                try:
-                    wait_until(lambda: counters(status())['open/glide/started'] > before['open/glide/started'],
-                               'the long preview to begin')
-                    studio.call('stop')
-                    preview.communicate(timeout=6)
-                finally:
-                    if preview.poll() is None:
-                        preview.terminate()
-                        preview.communicate(timeout=6)
-                if preview.returncode or studio.call('state')['mapped'] or status()['active']:
-                    raise RuntimeError('Stopping an in-flight preview left a window or transition active.')
-                estimate['previewCancellation'] = 'in-flight preview stopped and drained'
+                studio.call('preview', {'overrides': set_for('spring', 'unmaximize', 150)}, event='unmaximize')
+                wait_until(lambda: (window := studio.call('state'))['visible'] and not window['animating'],
+                           'the Spring preview window')
+                perform('maximize', 'spring', lambda: native('maximize'))
+                perform('unmaximize', 'spring', lambda: native('unmaximize'))
+                estimate['previewMaximizeUnmaximize'] = 'finished via native transitions'
             if args.interrupt:
                 studio.call('close', {'overrides': set_for('none', 'close')})
                 studio.call('open', {'raw': True, 'overrides': set_for('glide', 'open', 1800)})
@@ -415,7 +408,7 @@ def main():
     parser.add_argument('--stress', type=int, choices=range(0, 1001), metavar='ROUNDS', default=0,
                         help='Run ROUNDS real transitions per primary event.')
     parser.add_argument('--matrix', action='store_true', help='Exercise all effect/event combinations.')
-    parser.add_argument('--preview', action='store_true', help='Verify paired Studio previews, dwell and Stop.')
+    parser.add_argument('--preview', action='store_true', help='Verify persistent Studio previews, replay and native window transitions.')
     parser.add_argument('--interrupt', action='store_true', help='Test rapid minimize/restore and close during open.')
     parser.add_argument('--cycles', type=int, choices=range(0, 101), metavar='N', default=0,
                         help='Run N explicit enable/disable cycles, including during animation with --interrupt.')

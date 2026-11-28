@@ -7,33 +7,17 @@ import Gdk from 'gi://Gdk?version=4.0';
 import Gtk from 'gi://Gtk?version=4.0';
 import System from 'system';
 
-import {PreviewCancelled, PreviewQueue, runPreview, transitionSettled} from './src/preview-sequence.js';
 import {EFFECTS, EVENTS, MODES} from './src/catalog.js';
 import {service} from './src/bus-client.js';
 import {APP_ID} from './src/protocol.js';
 
 const app = new Adw.Application({application_id: APP_ID, flags: Gio.ApplicationFlags.HANDLES_COMMAND_LINE});
 let target = null;
-let idleExit = 0;
-const queue = new PreviewQueue();
-let lastPreview = null;
+let pending = Promise.resolve();
 const wait = delay => new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
     resolve();
     return GLib.SOURCE_REMOVE;
 }));
-
-function refreshExitTimer() {
-    if (idleExit)
-        GLib.Source.remove(idleExit);
-    idleExit = 0;
-    if (!target) {
-        idleExit = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 90, () => {
-            idleExit = 0;
-            app.quit();
-            return GLib.SOURCE_REMOVE;
-        });
-    }
-}
 
 function createWindow(options) {
     if (target)
@@ -45,31 +29,21 @@ function createWindow(options) {
         default_height: dimension(options.height, 460),
     });
     target = window;
-    refreshExitTimer();
     window.connect('close-request', () => {
         target = null;
-        refreshExitTimer();
         return false;
     });
     const content = new Adw.ToolbarView();
-    const header = new Adw.HeaderBar();
-    const replay = new Gtk.Button({icon_name: 'media-playlist-repeat-symbolic', tooltip_text: 'Replay'});
-    replay.connect('clicked', () => {
-        if (lastPreview)
-            submit(lastPreview).catch(report);
-    });
-    replay.visible = lastPreview !== null;
-    const stop = new Gtk.Button({icon_name: 'media-playback-stop-symbolic', tooltip_text: 'Stop preview'});
-    stop.connect('clicked', () => submit({action: 'stop'}).catch(report));
-    header.pack_start(replay);
-    header.pack_start(stop);
+    const header = new Adw.HeaderBar({decoration_layout: 'menu:minimize,maximize,close'});
     content.add_top_bar(header);
     const page = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL,
         margin_top: 20, margin_bottom: 20, margin_start: 20, margin_end: 20});
     const gradient = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, vexpand: true,
         css_classes: ['windowfx-gradient']});
-    gradient.append(new Gtk.Label({label: options.effectName ?? 'WindowFX', vexpand: true,
-        wrap: true, css_classes: ['title-1', 'windowfx-tile-text']}));
+    const label = new Gtk.Label({label: options.effectName ?? 'WindowFX', vexpand: true,
+        wrap: true, css_classes: ['title-1', 'windowfx-tile-text']});
+    gradient.append(label);
+    window.effectLabel = label;
     page.append(gradient);
     content.set_content(page);
     window.set_content(content);
@@ -86,12 +60,30 @@ function style(theme) {
 const control = (action, options) => service('Control', '(ss)', [action, JSON.stringify(options ?? {})]);
 const state = () => control('state');
 
-async function until(predicate, summary, check = () => {}, bound = 5200) {
-    const deadline = GLib.get_monotonic_time() + 1000 * bound;
+function transitionSettled(event, state) {
+    if (state.animating || state.pendingGeometry)
+        return false;
+    switch (event) {
+    case 'open':
+    case 'restore':
+        return state.mapped && state.visible && !state.minimized;
+    case 'close':
+        return !state.mapped;
+    case 'minimize':
+        return state.mapped && state.minimized && !state.visible;
+    case 'maximize':
+        return state.mapped && state.maximized;
+    case 'unmaximize':
+        return state.mapped && !state.maximized;
+    default:
+        return false;
+    }
+}
+
+async function until(predicate, summary) {
+    const deadline = GLib.get_monotonic_time() + 5_200_000;
     do {
-        check();
         const observed = await state();
-        check();
         if (predicate(observed))
             return observed;
         await wait(45);
@@ -108,10 +100,6 @@ async function show(options, silent) {
 async function run(action, options) {
     if (action === 'quit') {
         target?.close();
-        GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-            app.quit();
-            return GLib.SOURCE_REMOVE;
-        });
         return {quit: true};
     }
     if (action === 'state')
@@ -160,96 +148,30 @@ async function run(action, options) {
     return until(done, EVENTS[action].toLowerCase());
 }
 
-async function closeExisting(check) {
-    // On cancellation an opening may have been requested but not mapped yet.
-    const current = await until(s => !s.animating && (!target || s.mapped), 'the previous preview to settle', check);
-    if (current.mapped) {
-        await control('close', {silent: 'close'});
-        await until(s => transitionSettled('close', s), 'the previous preview to close', check);
+async function submit({action = 'open', event, options = {}}) {
+    if (action === 'preview') {
+        const window = target;
+        const {effect} = await control('preview', {event, overrides: options.overrides, existing: Boolean(window)});
+        const effectName = EFFECTS[effect]?.name ?? MODES[effect];
+        if (!window)
+            createWindow({effectName});
+        else if (target === window)
+            window.effectLabel.label = effectName;
+        return;
     }
-}
-
-async function interactive(request, check) {
-    const {event, configuredPair, options = {}} = request;
-    lastPreview = request;
-    await closeExisting(check);
-    check();
-    const overrides = await control('plan', {event, configuredPair, overrides: options.overrides});
-    const transitions = [];
-    const holdsMs = [];
-    try {
-        await runPreview(event, async step => {
-            const started = GLib.get_monotonic_time();
-            const transitionOptions = {overrides: {[step]: overrides[step]}};
-            await control(step, transitionOptions);
-            check();
-            if (step === 'open')
-                createWindow({...options, effectName: EFFECTS[overrides[event].selection]?.name ??
-                    MODES[overrides[event].selection]});
-            await until(s => transitionSettled(step, s), EVENTS[step].toLowerCase(), check);
-            transitions.push({event: step, effect: overrides[step].selection,
-                requestedMs: overrides[step].duration ?? null,
-                completedMs: (GLib.get_monotonic_time() - started) / 1000});
-        }, async () => {
-            const started = GLib.get_monotonic_time();
-            const deadline = started + 750_000;
-            while (GLib.get_monotonic_time() < deadline) {
-                check();
-                await wait(Math.min(50, Math.max(1, Math.ceil((deadline - GLib.get_monotonic_time()) / 1000))));
-            }
-            holdsMs.push((GLib.get_monotonic_time() - started) / 1000);
-        }, check);
-        return {transitions, holdsMs};
-    } finally {
-        // Keep the current actor identity while a successor waits for an in-flight close.
-        await control('clear-overrides').catch(() => {});
-    }
-}
-
-function submit(request) {
-    const action = request.action ?? 'open';
-    if (action === 'preview')
-        return queue.enqueue(check => interactive(request, check));
-    if (action === 'stop') {
-        return queue.enqueue(async check => {
-            try {
-                await closeExisting(check);
-            } catch (error) {
-                if (error instanceof PreviewCancelled)
-                    throw error;
-                target?.close();
-            } finally {
-                await control('clear').catch(() => {});
-            }
-        });
-    }
-    return queue.enqueue(async () => {
-        if (Array.isArray(request.actions)) {
-            if (request.actions.length > 2)
-                throw new Error('Studio accepts up to two transitions per request.');
-            const pause = Math.max(0, Math.min(3000, request.options?.pause ?? 750));
-            for (const [index, step] of request.actions.entries()) {
-                await run(step, request.options ?? {});
-                await until(s => transitionSettled(step, s), 'the transition to settle');
-                if (index < request.actions.length - 1 && pause)
-                    await wait(pause);
-            }
-            return {};
-        }
-        const result = await run(action, request.options ?? {});
-        if (!request.options?.raw && Object.hasOwn(EVENTS, action))
-            return until(s => transitionSettled(action, s), EVENTS[action].toLowerCase());
+    // Explicit diagnostic commands own their process separately from interactive previews.
+    if (action === 'start') {
+        const result = await state();
+        app.hold();
         return result;
-    }, false);
-}
-
-function report(error) {
-    if (!(error instanceof PreviewCancelled))
-        printerr(error.message);
+    }
+    const result = await run(action, options);
+    if (!options.raw && Object.hasOwn(EVENTS, action))
+        return until(s => transitionSettled(action, s), EVENTS[action].toLowerCase());
+    return result;
 }
 
 app.connect('startup', () => {
-    app.hold();
     const provider = new Gtk.CssProvider();
     provider.load_from_string(`
         .windowfx-gradient {
@@ -261,28 +183,29 @@ app.connect('startup', () => {
         }
     `);
     Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
-    refreshExitTimer();
 });
 
 app.connect('command-line', (_app, commandLine) => {
     const [, argument = '{}'] = commandLine.get_arguments();
     app.hold();
-    (async () => {
+    pending = pending.then(async () => {
+        let quit = false;
         try {
-            const result = await submit(JSON.parse(argument));
+            const request = JSON.parse(argument);
+            const result = await submit(request);
+            quit = request.action === 'quit';
             if (result)
                 commandLine.print_literal(JSON.stringify(result) + '\n');
         } catch (error) {
-            if (!(error instanceof PreviewCancelled)) {
-                commandLine.printerr_literal('WindowFX preview: ' + error.message + '\n');
-                commandLine.set_exit_status(1);
-            }
-            refreshExitTimer();
+            commandLine.printerr_literal('WindowFX preview: ' + error.message + '\n');
+            commandLine.set_exit_status(1);
         } finally {
             commandLine.done();
             app.release();
+            if (quit)
+                app.quit();
         }
-    })();
+    });
     return 0;
 });
 

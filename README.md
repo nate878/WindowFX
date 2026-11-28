@@ -11,7 +11,7 @@
 - **Open, close, minimize, and restore** with 26 effects including Portal, Glide, Aura Glow, and Incinerate.
 - **Minimize and restore** with Magic Lamp, which follows taskbar icon geometry where available.
 - **Maximize and unmaximize** with Smooth Scale, Spring, Fade and Scale, Elastic, or Edge Glow.
-- **Random** draws from a checklist of compatible effects. **Preview** shows both directions with a viewing pause.
+- **Random** draws from a checklist of compatible effects. **Preview** opens one independent test window. Click Preview again to replay, and close the window to see the closing effect. Use the window controls to try minimize, restore and resize effects.
 
 <details>
 <summary>Watch Portal and Magic Lamp in Studio</summary>

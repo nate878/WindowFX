@@ -5,16 +5,16 @@ import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Inspector} from 'resource:///org/gnome/shell/ui/lookingGlass.js';
 
-import {planPreview} from './preview-sequence.js';
-import {EVENTS} from './catalog.js';
+import {compatible, EVENTS, isGeometry} from './catalog.js';
 import {sanitizeEvent} from './config.js';
 import {windowIdentity, windowScope} from './identity.js';
+import {planPreview} from './preview-profile.js';
 import {APP_ID, BUS_NAME, BUS_PATH, BUS_XML} from './protocol.js';
 
 const daemon = 'org.freedesktop.DBus';
 const daemonPath = '/org/freedesktop/DBus';
 const preferencesName = 'org.gnome.Shell.Extensions';
-const actions = ['open', 'close', 'minimize', 'restore', 'maximize', 'unmaximize', 'state', 'plan', 'clear', 'clear-overrides'];
+const actions = [...Object.keys(EVENTS), 'state', 'preview'];
 const json = value => new GLib.Variant('(s)', [JSON.stringify(value)]);
 
 function dbusCall(method, args, reply) {
@@ -31,11 +31,12 @@ function dbusCall(method, args, reply) {
 }
 
 export class PreviewService {
-    constructor(diagnostics, getActive, canRender, resolve) {
+    constructor(diagnostics, getActive, canRender, resolve, replay) {
         this.diagnostics = diagnostics;
         this.getActive = getActive;
         this.canRender = canRender;
         this.resolve = resolve;
+        this.replay = replay;
         this.sizeChange = global.window_manager.connect_after('size-change', (_manager, actor, which) => {
             const geometry = this.session?.geometry;
             if (geometry?.actor === actor && geometry.which === which)
@@ -50,7 +51,9 @@ export class PreviewService {
         this.ownerChanged = Gio.DBus.session.signal_subscribe(daemon, daemon, 'NameOwnerChanged', daemonPath,
             APP_ID, Gio.DBusSignalFlags.NONE, (_bus, _sender, _path, _iface, _signal, args) => {
                 const [, , owner] = args.deepUnpack();
-                if (this.session && this.session.sender !== owner)
+                // A closing Studio process can drop its bus name before Mutter
+                // starts the destroy animation. Keep only its bound window until destruction.
+                if (this.session && this.session.sender !== owner && !this.session.actor)
                     this.clearSession();
             });
     }
@@ -76,13 +79,19 @@ export class PreviewService {
 
     override(window, event) {
         const session = this.session;
-        if (!session || !this.matches(session, window))
+        if (!session)
             return undefined;
         const seq = window.get_stable_sequence();
-        if (session.sequence === null && event === 'open')
-            session.sequence = seq;
+        if (session.sequence === null && event === 'open' && this.matches(session, window)) {
+            if (session.preview)
+                this.bind(session, window);
+            else
+                session.sequence = seq;
+        }
         if (session.sequence !== seq)
             return undefined;
+        if (session.preview)
+            return session.overrides[event];
         if (session.expected !== event)
             return undefined;
         session.expected = null;
@@ -91,6 +100,15 @@ export class PreviewService {
             return {selection: 'none', effects: {}};
         }
         return session.overrides[event] ?? {effects: {}};
+    }
+
+    bind(session, window) {
+        session.sequence = window.get_stable_sequence();
+        session.actor = window.get_compositor_private();
+        session.destroyId = session.actor.connect('destroy', () => {
+            if (this.session === session)
+                this.clearSession();
+        });
     }
 
     parse(text) {
@@ -102,14 +120,52 @@ export class PreviewService {
             if (Object.hasOwn(parsed.overrides ?? {}, event))
                 overrides[event] = sanitizeEvent(event, parsed.overrides[event], true);
         }
-        return {overrides, silent: Object.hasOwn(EVENTS, parsed.silent) ? parsed.silent : null};
+        const {event, existing, native} = parsed;
+        return {event, existing, native, overrides, silent: Object.hasOwn(EVENTS, parsed.silent) ? parsed.silent : null};
+    }
+
+    previewWindow(session, request) {
+        const {effect, overrides} = planPreview(request.event,
+            event => this.resolve(event, request.overrides[event]));
+        const window = request.existing === true ? this.find(session) : null;
+        if (this.session !== session || request.existing !== true || !session.preview) {
+            this.clearSession();
+            session = {sender: session.sender, pid: session.pid, sequence: null, preview: true};
+            this.session = session;
+        }
+        session.overrides = overrides;
+        if (!window)
+            return {effect};
+        if (session.sequence === null)
+            this.bind(session, window);
+        const actor = session.actor;
+        if (this.isAnimating(actor))
+            return {effect};
+        const time = global.get_current_time() || global.display.get_current_time_roundtrip();
+        if (window.minimized) {
+            window.unminimize();
+            window.activate(time);
+        } else if (compatible(effect, 'minimize') && !compatible(effect, 'open')) {
+            window.minimize();
+        } else {
+            window.activate(time);
+            if (isGeometry(request.event) && compatible(effect, request.event)) {
+                if (window.get_maximized() === Meta.MaximizeFlags.BOTH)
+                    window.unmaximize(Meta.MaximizeFlags.BOTH);
+                else
+                    window.maximize(Meta.MaximizeFlags.BOTH);
+            } else {
+                this.replay(actor);
+            }
+        }
+        return {effect};
     }
 
     async ControlAsync([action, text], invocation) {
         try {
             if (!actions.includes(action))
                 throw new Error('Unknown Studio action.');
-            if (!['clear', 'clear-overrides'].includes(action) && !this.canRender())
+            if (!this.canRender())
                 throw new Error(this.diagnostics.status.reason || 'WindowFX animations are disabled.');
             const sender = invocation.get_sender();
             let session = this.session;
@@ -122,38 +178,30 @@ export class PreviewService {
                     throw new Error('Only the registered WindowFX Studio client can control its window.');
                 session = {sender, pid, sequence: null};
             }
-            if (action === 'clear-overrides') {
-                session.expected = null;
-                session.overrides = {};
-                session.silent = null;
-                session.geometry = null;
-                invocation.return_value(json({cleared: true}));
-                return;
-            }
-            if (action === 'clear') {
-                this.clearSession();
-                invocation.return_value(json({cleared: true}));
-                return;
-            }
-            if (action === 'plan') {
-                const profile = this.parse(text);
-                const request = JSON.parse(text);
-                const overrides = planPreview(request.event, request.configuredPair === true,
-                    event => this.resolve(event, profile.overrides[event]));
-                invocation.return_value(json(overrides));
+            if (action === 'preview') {
+                invocation.return_value(json(this.previewWindow(session, this.parse(text))));
                 return;
             }
             const window = this.find(session);
             const actor = window?.get_compositor_private();
             if (action !== 'state') {
-                Object.assign(session, this.parse(text), {expected: action, geometry: null});
+                const {overrides, silent, native} = this.parse(text);
+                if (native !== true || !session.preview) {
+                    this.clearSession();
+                    session = {sender, pid: session.pid, sequence: null, overrides, silent, expected: action};
+                }
+                session.geometry = null;
                 session.closing = action === 'close' ? actor : null;
             }
             if (!window && action !== 'open' && action !== 'state')
                 throw new Error('Open the Studio test window first.');
             this.session = session;
-            if (window && session.sequence === null)
-                session.sequence = window.get_stable_sequence();
+            if (window && session.sequence === null) {
+                if (session.preview)
+                    this.bind(session, window);
+                else
+                    session.sequence = window.get_stable_sequence();
+            }
             const eventTime = () => global.get_current_time() || global.display.get_current_time_roundtrip();
             switch (action) {
             case 'open':
@@ -252,7 +300,10 @@ export class PreviewService {
     }
 
     clearSession() {
+        const session = this.session;
         this.session = null;
+        if (session?.destroyId)
+            session.actor.disconnect(session.destroyId);
     }
 
     destroy() {
