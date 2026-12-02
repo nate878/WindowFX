@@ -2,26 +2,25 @@
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
 import GObject from 'gi://GObject';
-import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import {parseColor} from './vendor/utils.js';
 import {easing, lerp, timeline} from './motion.js';
 
-const EdgeGlow = GObject.registerClass({GTypeName: 'WindowFXEdgeGlow'}, class extends Shell.GLSLEffect {
-    vfunc_build_pipeline() {
-        this.add_glsl_snippet(Cogl.SnippetHook.FRAGMENT,
+const EdgeGlow = GObject.registerClass({GTypeName: 'WindowFXEdgeGlow'}, class extends Clutter.ShaderEffect {
+    vfunc_get_static_snippet() {
+        return Cogl.Snippet.new(Cogl.SnippetHook.FRAGMENT,
             'uniform vec3 rimColor; uniform float rimStrength;',
             `vec2 uv = cogl_tex_coord_in[0].st;
               vec2 edge = min(uv, 1.0 - uv);
               float rim = 1.0 - smoothstep(0.0, 0.045, min(edge.x, edge.y));
               cogl_color_out.rgb = mix(cogl_color_out.rgb,
-                rimColor * cogl_color_out.a, rim * rimStrength);`, false);
+                rimColor * cogl_color_out.a, rim * rimStrength);`);
     }
 
     update(rgb, strength) {
-        this.set_uniform_float(this.get_uniform_location('rimColor'), 3, rgb);
-        this.set_uniform_float(this.get_uniform_location('rimStrength'), 1, [strength]);
+        this.set_uniform_float('rimColor', 3, rgb);
+        this.set_uniform_float('rimStrength', 1, [strength]);
         this.queue_repaint();
     }
 });
