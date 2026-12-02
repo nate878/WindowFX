@@ -150,10 +150,10 @@ export class PreviewService {
         } else {
             window.activate(time);
             if (isGeometry(request.event) && compatible(effect, request.event)) {
-                if (window.get_maximized() === Meta.MaximizeFlags.BOTH)
-                    window.unmaximize(Meta.MaximizeFlags.BOTH);
+                if (window.get_maximize_flags() === Meta.MaximizeFlags.BOTH)
+                    window.unmaximize();
                 else
-                    window.maximize(Meta.MaximizeFlags.BOTH);
+                    window.maximize();
             } else {
                 this.replay(actor);
             }
@@ -219,14 +219,14 @@ export class PreviewService {
                 window.activate(eventTime());
                 break;
             case 'maximize':
-                if (window.get_maximized() !== Meta.MaximizeFlags.BOTH)
+                if (window.get_maximize_flags() !== Meta.MaximizeFlags.BOTH)
                     session.geometry = {actor, which: Meta.SizeChange.MAXIMIZE, observed: false};
-                window.maximize(Meta.MaximizeFlags.BOTH);
+                window.maximize();
                 break;
             case 'unmaximize':
-                if (window.get_maximized())
+                if (window.get_maximize_flags())
                     session.geometry = {actor, which: Meta.SizeChange.UNMAXIMIZE, observed: false};
-                window.unmaximize(Meta.MaximizeFlags.BOTH);
+                window.unmaximize();
                 break;
             }
             const animating = this.isAnimating(actor ?? session.closing);
@@ -236,7 +236,7 @@ export class PreviewService {
                 visible: Boolean(actor?.visible && actor.get_texture()),
                 animating, pendingGeometry: Boolean(session.geometry && !session.geometry.observed),
                 mapped: Boolean(window), minimized: window?.minimized ?? false,
-                maximized: window?.get_maximized() === Meta.MaximizeFlags.BOTH,
+                maximized: window?.get_maximize_flags() === Meta.MaximizeFlags.BOTH,
                 sequence: window?.get_stable_sequence() ?? null,
             }));
         } catch (error) {
