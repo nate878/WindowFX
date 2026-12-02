@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Clutter from 'gi://Clutter';
 import Meta from 'gi://Meta';
-import Shell from 'gi://Shell';
+import Cogl from 'gi://Cogl';
 import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 
 export const simpleEvents = {
@@ -17,9 +17,9 @@ export function callerEvent(stack) {
 }
 
 export function inspectCompositor(wm) {
-    if (Number(Config.PACKAGE_VERSION.split('.')[0]) !== 46)
-        return 'The WindowFX compositor adapter supports GNOME Shell 46.';
-    if (typeof Shell.GLSLEffect !== 'function' || typeof Clutter.Timeline.prototype.set_actor !== 'function' ||
+    if (Number(Config.PACKAGE_VERSION.split('.')[0]) !== 51)
+        return 'The WindowFX compositor adapter supports GNOME Shell 51.';
+    if (typeof Clutter.ShaderEffect !== 'function' || typeof Cogl.Snippet?.new !== 'function' || typeof Clutter.Timeline.prototype.set_actor !== 'function' ||
         typeof Meta.WindowActor.prototype.paint_to_content !== 'function' ||
         Meta.SizeChange?.MAXIMIZE === undefined || Meta.SizeChange?.UNMAXIMIZE === undefined)
         return 'The installed Mutter build lacks a required rendering API.';
@@ -50,9 +50,9 @@ export function geometryEvent(actor, which, oldFrame) {
     const window = actor.meta_window;
     if (!window || window.fullscreen)
         return null;
-    if (which === Meta.SizeChange.MAXIMIZE && window.get_maximized() === Meta.MaximizeFlags.BOTH)
+    if (which === Meta.SizeChange.MAXIMIZE && window.get_maximize_flags() === Meta.MaximizeFlags.BOTH)
         return 'maximize';
-    if (which !== Meta.SizeChange.UNMAXIMIZE || window.get_maximized())
+    if (which !== Meta.SizeChange.UNMAXIMIZE || window.get_maximize_flags())
         return null;
     const work = window.get_work_area_current_monitor();
     const oldMatchedWorkArea = work && Math.abs(work.x - oldFrame.x) <= 2 &&
