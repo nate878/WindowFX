@@ -70,8 +70,13 @@ export default class WindowFX extends Extension {
         let reason = inspectCompositor(Main.wm);
         if (!reason && conflicts.length)
             reason = 'A competing extension is enabled. Disable it temporarily to use WindowFX.';
-        if (!reason && this.compositor && !this.compositor.ownsHooks())
-            reason = 'Another extension replaced a WindowFX compositor hook.';
+        if (this.compositor && !this.compositor.ownsHooks()) {
+            // Re-evaluate the current chain after another extension changes it.
+            // install() still refuses unrecognized foreign hooks.
+            this.compositor.destroy();
+            this.compositor = null;
+            this.preview.clearSession();
+        }
         if (!reason && !this.store.current.enabled)
             reason = 'Animation master switch is off.';
         if (reason) {
