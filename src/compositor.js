@@ -8,7 +8,7 @@ import {callerEvent, geometryEvent} from './compat.js';
 import {captureGeometry, startGeometry} from './geometry.js';
 import {windowScope, windowIdentity} from './identity.js';
 import {prepareLamp} from './lamp.js';
-import {replacement, restoreRetiredHook} from './hook-ownership.js';
+import {hasForeignHook, isTaskbarHook, replacement, restoreRetiredHook} from './hook-ownership.js';
 import {AnimationLifecycle} from './lifecycle.js';
 import {ProfileResolver} from './profiles.js';
 
@@ -48,10 +48,14 @@ export class Compositor {
         const wm = this.wm;
         restoreRetiredHook(wm, '_shouldAnimateActor');
         restoreRetiredHook(wm, '_prepareAnimationInfo');
-        if (Object.hasOwn(wm, '_shouldAnimateActor') || Object.hasOwn(wm, '_prepareAnimationInfo'))
+        const taskbar = Main.extensionManager.lookup('simple-taskbar@sultech')
+            ?.stateObj?._windowMinimizeEffectController;
+        const unsupportedHook = (object, key) =>
+            hasForeignHook(object, key) && !isTaskbarHook(taskbar, object, key);
+        if (unsupportedHook(wm, '_shouldAnimateActor') || unsupportedHook(wm, '_prepareAnimationInfo'))
             return 'An animation extension owns one of the required Shell methods.';
         if (['map', 'destroy', 'minimize', 'unminimize', 'size_change']
-            .some(name => Object.hasOwn(this.shellwm, 'completed_' + name)))
+            .some(name => unsupportedHook(this.shellwm, 'completed_' + name)))
             return 'An animation extension owns a compositor completion method.';
         const shouldAnimate = wm._shouldAnimateActor;
         const prepare = wm._prepareAnimationInfo;
@@ -59,7 +63,7 @@ export class Compositor {
         function shouldAnimateWindow(actor, types) {
             const skipped = wm._skippedActors.has(actor);
             const native = shouldAnimate.call(this, actor, types);
-            if (!controller.enabled || wm._shouldAnimateActor !== shouldAnimateWindow || skipped)
+            if (!controller.enabled || wm._shouldAnimateActor !== shouldAnimateWindow || skipped || !native)
                 return native;
             const event = callerEvent(new Error().stack);
             if (!event)
@@ -210,6 +214,11 @@ export class Compositor {
 
     prepareSize(actor, oldFrame, which) {
         this.lifecycle.cancel(actor, 'superseded');
+        // Compiz owns interactive deformation and its maximize/unmaximize effects.
+        // Let the stock geometry handler complete those events when it is active.
+        if (Main.extensionManager.lookup('compiz-windows-effect@hermes83.github.com')
+            ?.stateObj?.grabOpBeginId)
+            return false;
         const event = geometryEvent(actor, which, oldFrame);
         if (!event)
             return false;
