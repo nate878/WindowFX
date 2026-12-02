@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import GLib from 'gi://GLib';
-import Meta from 'gi://Meta';
 import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 
 export class Diagnostics {
     constructor(settings) {
         this.settings = settings;
         this.status = {
-            shell: Config.PACKAGE_VERSION, session: Meta.is_wayland_compositor() ? 'wayland' : 'x11',
+            shell: Config.PACKAGE_VERSION, session: 'wayland',
             hooks: false, reason: '', conflicts: [],
         };
         this.counts = {};
