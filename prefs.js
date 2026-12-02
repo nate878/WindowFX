@@ -73,7 +73,7 @@ export default class WindowFXPreferences extends ExtensionPreferences {
                 version: this.metadata['version-name'], website: 'https://github.com/nate878/WindowFX',
                 developer_name: 'WindowFX contributors',
                 license_type: Gtk.License.GPL_3_0,
-                comments: 'Window effects for GNOME Shell 46. Includes Burn My Windows shaders, textures and previews.'})
+                comments: 'Window effects for GNOME Shell 51 (experimental port). Includes Burn My Windows shaders, textures and previews.'})
                 .present(window);
         });
         menuActions.add_action(about);
