@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {callerEvent, geometryEvent} from './compat.js';
@@ -107,7 +108,8 @@ export class Compositor {
         if (!scope || Main.sessionMode.isLocked || !this.wm._shouldAnimate())
             return {id: 'default'};
         const preview = this.preview.override(window, event);
-        if (performance.reducedMotion && !this.desktopSettings.get_boolean('enable-animations'))
+        if (performance.reducedMotion && (!this.desktopSettings.get_boolean('enable-animations') ||
+            St.Settings.get().reducedMotion === St.ReducedMotion.REDUCE))
             return {id: 'default'};
         if (!preview && performance.batterySaver && this.power.onBattery)
             return {id: 'default'};
@@ -194,7 +196,7 @@ export class Compositor {
             }
             return undefined;
         });
-        // The completion is synchronous on stock Shell 46. Drop a stale replacement if
+        // The non-animated completion is synchronous on stock Shell 51. Drop a stale replacement if
         // a patched handler unexpectedly defers it.
         idle = GLib.idle_add(GLib.PRIORITY_HIGH_IDLE, () => {
             restore();
