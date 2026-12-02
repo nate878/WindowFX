@@ -5,9 +5,9 @@
   "gettext-domain": "windowfx",
   "settings-schema": "org.gnome.shell.extensions.windowfx",
   "shell-version": [
-    "46"
+    "51"
   ],
-  "version": 3,
-  "version-name": "1.1.1",
+  "version": 4,
+  "version-name": "1.1.2-gnome51-test",
   "url": "https://github.com/nate878/WindowFX"
 }
